@@ -194,9 +194,9 @@ nav.tabs button{font-size:10.5px;white-space:nowrap;letter-spacing:-.2px}
 .chk.must{border-left:3px solid #d9534f;padding-left:9px;margin-left:-12px}
 .tag.must{background:#fdeceb;color:#b3261e}
 /* AI 對話 */
-.sheet.chat{display:flex;flex-direction:column;height:90vh;max-width:680px}
-.sheet.chat .chatlog{flex:1;max-height:none;min-height:0;margin:8px 0 6px}
-.chatempty{color:var(--muted);font-size:13px;line-height:1.7;text-align:center;padding:36px 14px}
+.sheet.chat{display:flex;flex-direction:column;height:auto;max-height:90vh;max-width:680px}
+.sheet.chat .chatlog{flex:1 1 auto;max-height:none;min-height:0;overflow:auto;margin:8px 0 6px}
+.chatempty{color:var(--muted);font-size:13px;line-height:1.7;text-align:center;padding:10px 14px 14px}
 .chips.mini{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 6px;gap:5px}
 .chips.mini::-webkit-scrollbar{display:none}
 .chip.mini{font-size:12px;color:#8a93a0;padding:3px 9px;border-color:#eceef1;white-space:nowrap;flex:none}
@@ -205,6 +205,7 @@ nav.tabs button{font-size:10.5px;white-space:nowrap;letter-spacing:-.2px}
 .cbar .btn{padding:8px 10px}
 .actbox{border:1px solid #d9e3f3;background:#fff;border-radius:10px;padding:6px 9px;margin-top:8px}
 .actrow{display:flex;gap:6px;align-items:baseline;font-size:13px;padding:3px 0}
+.actrow .tag{white-space:nowrap;flex:none}
 .actrow.delete{color:#b3261e}
 .links button.go{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
 .navrow{display:flex;gap:10px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line);background:#fff;user-select:none;-webkit-user-select:none}
@@ -582,7 +583,7 @@ async function checkFlight(t,f,auto){if(!f||FS_BUSY[f.id])return;const n=flightN
   const prompt=`請上網查航班 ${n.code} 在 ${f.date}（當地時間 ${f.time||''} 起飛）的最新動態：是否準點、延誤多久或取消，出發航廈、登機門，預計起飛與抵達時間。三行以內，用繁體中文，附上查到的時間與來源網站名稱。查不到即時資料就直說查不到，不要猜登機門。`;
   if(!hasKey()){if(!auto)openAI(prompt);return}
   FS_BUSY[f.id]=1;if(el())el().innerHTML='<span class="small muted">查詢中…（約 10–30 秒）</span>';
-  try{const a=await callClaude([{role:'user',content:prompt}],{max:600});t.flightStatus=t.flightStatus||{};t.flightStatus[f.id]={text:a,at:nowISO(),auto:!!auto};bumpMeta(t);await saveTrip(t);if(el())el().innerHTML=fsHTML(t,f.id);if(auto)toast(n.code+' 動態已更新')}
+  try{const a=await callClaude([{role:'user',content:prompt}],{max:600,mustSearch:true});t.flightStatus=t.flightStatus||{};t.flightStatus[f.id]={text:a,at:nowISO(),auto:!!auto};bumpMeta(t);await saveTrip(t);if(el())el().innerHTML=fsHTML(t,f.id);if(auto)toast(n.code+' 動態已更新')}
   catch(e){if(el())el().innerHTML=(auto?fsHTML(t,f.id):'')+'<span class="small" style="color:#b3261e">'+esc(e.message)+'</span>'}
   finally{delete FS_BUSY[f.id]}}
 /* 起飛前 3 小時、1 小時各自動查一次（app 開著或切回來的時候） */
@@ -590,11 +591,11 @@ function autoFlightCheck(t){if(!t||!hasKey()||!navigator.onLine)return;const now
   live(t.items).filter(i=>i.kind==='flight'&&i.time&&flightNo(i)).forEach(f=>{const dep=itemUTC(t,f);const dt=dep-now;if(dt>3*3600e3||dt<-20*60e3)return;
     const last=((t.flightStatus||{})[f.id]||{}).at;const lm=last?Date.parse(last):0;
     if(lm<dep-3*3600e3||(dt<=3600e3&&lm<dep-3600e3))checkFlight(t,f,true)})}
-function aiInline(el,prompt,{heavy=false,max=900,onDone,wait}={}){
+function aiInline(el,prompt,{heavy=false,max=900,onDone,wait,mustSearch=false}={}){
   if(!hasKey()){openAI(prompt);return}
   const t0=Date.now();el.innerHTML=`<span class="small muted">${wait||'查詢中…（會上網找最新資料，約 10–30 秒）'} <span class="tmr"></span></span>`;
   const tm=setInterval(()=>{const x=el.querySelector('.tmr');if(x)x.textContent=`已 ${Math.round((Date.now()-t0)/1000)} 秒`;else clearInterval(tm)},1000);
-  callClaude([{role:'user',content:prompt}],{heavy,max}).then(a=>{clearInterval(tm);el.innerHTML=md(a);onDone&&onDone(a)}).catch(e=>{clearInterval(tm);el.innerHTML='<span class="small" style="color:#b3261e">沒查成：'+esc(e.message)+'</span>'})}
+  callClaude([{role:'user',content:prompt}],{heavy,max,mustSearch}).then(a=>{clearInterval(tm);el.innerHTML=md(a);onDone&&onDone(a)}).catch(e=>{clearInterval(tm);el.innerHTML='<span class="small" style="color:#b3261e">沒查成：'+esc(e.message)+'</span>'})}
 const DEFAULT_CHECK=['護照（效期 6 個月以上）','電子機票、訂房確認','旅遊平安險／海外醫療','信用卡兩張、手機 Apple Pay','網路：eSIM 或漫遊','轉接頭、行動電源（隨身帶，不能托運）','常用藥','當地交通 app','出發前打開行旅，把地圖滑過一遍（離線可看）'];
 function goTab(k){S.tab=k;if(k!=='settings'){const u=S.settings.tabUse=S.settings.tabUse||{};u[k]=(u[k]||0)+1;DB.put('meta','settings',S.settings)}location.hash='t='+encodeURIComponent(S.cur)+'&'+k;render();window.scrollTo(0,0)}
 function tripFlights(t){return live(t.items).filter(i=>i.kind==='flight'&&flightNo(i)).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||'')))}
@@ -653,7 +654,7 @@ function viewOverview(v,t){
   $('#alGo').onclick=async()=>{const trans=live(t.items).filter(i=>['transport','pickup'].includes(i.kind)&&i.date>=today).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||''))).map(i=>`${i.date} ${i.time||''} ${i.title}${i.place?'（'+i.place+'）':''}`);
     const soon=flights.filter(f=>{const d=itemUTC(t,f)-Date.now();return d>-3600e3&&d<36*3600e3});
     aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。今天是 ${today}。\n我的航班：${flights.filter(f=>f.date>=today).map(f=>flightNo(f).code+' '+f.date+' '+(f.time||'')).join('、')||'無'}\n我排定的其他交通（火車、渡輪、巴士、接送）：\n${trans.map(x=>'- '+x).join('\n')||'無'}\n\n請上網查，然後照下面四段回覆，每段兩三點，每點附日期和來源網站名稱：\n**交通與罷工**：當地和轉機機場有沒有罷工、大眾運輸停駛或改道、機場延誤；我上面排定的那些交通有沒有受影響。\n**天候**：有沒有警報（風、雪、結冰）。\n**當地重大新聞**：這幾天哥德堡或瑞典有什麼大事、大型活動、抗議或治安事件，會影響行程或值得知道的。\n**出門前看**：一句話，該看哪個官方網站。\n哪一段確定沒查到就寫「沒查到相關消息」，不要省略那一段。用繁體中文、全形標點。`,
-      {max:2000,heavy:true,wait:'🔎 正在上網查交通、天候和新聞，大約 20–40 秒，查完會顯示在這裡…',onDone:async a=>{if(a.replace(/（這次沒辦法上網查[^）]*）/,'').trim().length<80){const o=$('#alOut');if(o)o.innerHTML='<div class="small" style="color:var(--warn)">這次沒有查到完整結果，請再按一次。還是不行的話，改用右上角「問 AI」直接問。</div>';else toast('最新狀況這次沒查到完整結果，請回總覽再查一次',4000);return}
+      {max:2000,heavy:true,mustSearch:true,wait:'🔎 正在上網查交通、天候和新聞，大約 20–40 秒，查完會顯示在這裡…',onDone:async a=>{if(a.replace(/（這次連不上網路搜尋[^）]*）/,'').trim().length<80){const o=$('#alOut');if(o)o.innerHTML='<div class="small" style="color:var(--warn)">這次沒有查到完整結果，請再按一次。還是不行的話，改用右上角「問 AI」直接問。</div>';else toast('最新狀況這次沒查到完整結果，請回總覽再查一次',4000);return}
         t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);if(T()!==t){toast('最新狀況查好了（在另一趟行程）');return}await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
         for(const old of live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(10))await remove('alertlog',old.id);S.ovOpen.alerts=true;
         if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else{toast('最新狀況查好了');render()}}})};
@@ -1099,7 +1100,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.13.3・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.14・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1145,24 +1146,38 @@ const MODELS=[['claude-haiku-5-5','Haiku（快、便宜）'],['claude-sonnet-5-5
 function modelName(k){return ((MODELS.find(m=>m[0]===k)||['','Claude'])[1]).replace(/（.*）/,'')}
 const SYS=`你是使用者出國時的隨身助理。用繁體中文、全形標點、平實簡短的口語回答，不要誇張用語。不要寫「我先查一下」這類開場白，直接給結果。時間一律用當地時間。營業時間、班次、活動日期這類會變動的資訊，盡量用網路搜尋確認；查不到或不確定就直說，並提醒以官方公告為準。`;
 function hasKey(){return !!(S.settings.apiKey||'').trim()}
-async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,model=null}={}){
+async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,model=null,tools=null,raw=false,mustSearch=false}={}){
   if(!navigator.onLine)throw new Error('目前離線，連上網路才能問 AI');
-  const body={model:model||(heavy?(S.settings.modelPlan||'claude-sonnet-5-5'):(S.settings.model||'claude-haiku-5-5')),max_tokens:max,system,messages};
-  if(search)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:3}];
+  const mdl=model||(heavy?(S.settings.modelPlan||'claude-sonnet-5-5'):(S.settings.model||'claude-haiku-5-5'));
+  // 新模型預設會先「思考」，思考的字數也算在上限裡；所以關掉或壓低思考，並多留空間，不然回答會被截斷或變成空白
+  const haiku=/haiku/.test(mdl);
+  const body={model:mdl,max_tokens:Math.max(max,1500)+(haiku?1500:8000),system,messages};
+  const extra=haiku?{thinking:{type:'disabled'}}:{output_config:{effort:heavy?'medium':'low'}};
+  Object.assign(body,extra);
+  const tl=[];if(search)tl.push({type:'web_search_20250305',name:'web_search',max_uses:3});if(tools)tl.push(...tools);if(tl.length)body.tools=tl;
   const go=async b=>{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)});
     const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
-  const textOf=j=>{const c=j.content||[];let k=-1;c.forEach((x,i)=>{if(x.type&&x.type!=='text'&&x.type!=='thinking')k=i});const after=c.slice(k+1).filter(x=>x.type==='text').map(x=>x.text).join('').trim();return after||c.filter(x=>x.type==='text').map(x=>x.text).join('').trim()};
-  const NOSEARCH='\n\n注意：這次無法使用網路搜尋。不要假裝去查、不要說「我先查一下」，直接說明查不到即時資訊，再依你已知的一般情況回答，並建議該看哪個官方網站。';
+  const textOf=j=>{const c=j.content||[];let k=-1;c.forEach((x,i)=>{if(/web_search|server_tool/.test(x.type||''))k=i});const after=c.slice(k+1).filter(x=>x.type==='text').map(x=>x.text).join('').trim();return after||c.filter(x=>x.type==='text').map(x=>x.text).join('').trim()};
+  const callsOf=j=>(j.content||[]).filter(x=>x.type==='tool_use');
+  const NOSEARCH='\n\n注意：這次無法使用網路搜尋。不要假裝去查、不要說「我先查一下」。需要即時資訊的部分直接說查不到，其餘照常回答。';
   let j,noSearch=false;
-  try{j=await go(body)}catch(e){if(body.tools&&(e.status===400||e.status===403)){S.searchErr=e.message;delete body.tools;body.system=system+NOSEARCH;noSearch=true;j=await go(body)}else if(e.status===401)throw new Error('API 金鑰不對，請到全域設定檢查');else throw e}
-  if(search&&!noSearch)S.searchErr='';
+  const first=async()=>{try{return await go(body)}catch(e){
+      if(e.status===401)throw new Error('API 金鑰不對，請到全域設定檢查');
+      if(e.status!==400&&e.status!==403)throw e;
+      Object.keys(extra).forEach(k=>delete body[k]);                       // 先拿掉思考設定再試
+      try{return await go(body)}catch(e2){if(!(search&&(e2.status===400||e2.status===403)))throw e2;
+        S.searchErr=e2.message;body.tools=(body.tools||[]).filter(x=>x.name!=='web_search');if(!body.tools.length)delete body.tools;body.system=system+NOSEARCH;noSearch=true;return await go(body)}}};
+  j=await first();if(search&&!noSearch)S.searchErr='';
   let out=textOf(j);
   for(let i=0;i<3&&j.stop_reason==='pause_turn';i++){body.messages=[...body.messages,{role:'assistant',content:j.content}];j=await go(body);out=textOf(j)||out}
-  if(out&&out.length<70&&/先查|我來查|讓我|稍等|查一下|查詢中/.test(out)&&j.stop_reason!=='max_tokens'){body.messages=[...messages,{role:'assistant',content:out},{role:'user',content:'請繼續，直接給我結果。'}];j=await go(body);const o2=textOf(j);if(o2)out=o2}
-  if(!out&&body.tools){delete body.tools;body.system=system+NOSEARCH;noSearch=true;body.messages=messages;j=await go(body);out=textOf(j)}
-  if(!out)throw new Error(j.stop_reason==='max_tokens'?'回答太長被截斷了，請把問題拆小一點再問':'AI 這次沒有回覆內容，請再送一次');
-  if(noSearch&&search)out='（這次沒辦法上網查，以下不是即時資訊。）\n\n'+out;
-  return out;
+  if(!callsOf(j).length){
+    if(out&&out.length<70&&/先查|我來查|讓我|稍等|查一下|查詢中/.test(out)&&j.stop_reason!=='max_tokens'){body.messages=[...messages,{role:'assistant',content:out},{role:'user',content:'請繼續，直接給我結果。'}];j=await go(body);const o2=textOf(j);if(o2)out=o2}
+    if(!out){body.max_tokens+=6000;body.messages=messages;j=await go(body);out=textOf(j)}
+    if(!out&&!callsOf(j).length)throw new Error(j.stop_reason==='max_tokens'?'回答太長被截斷了，請把問題拆小一點再問':'AI 這次沒有回覆內容，請再送一次');
+  }
+  if(j.stop_reason==='max_tokens'&&out)out+='\n\n（回答太長，後面被截斷了。）';
+  if(noSearch&&mustSearch)out='（這次連不上網路搜尋，下面不是即時查到的資料。）\n\n'+out;
+  return raw?{text:out,calls:callsOf(j),stop:j.stop_reason}:out;
 }
 function parseJSONReply(txt){const m=txt.match(/```(?:json)?\s*([\s\S]*?)```/);let s=m?m[1]:txt;const a=s.indexOf('{'),b=s.lastIndexOf('}');if(a<0||b<0)throw new Error('AI 沒有回傳卡片格式');return JSON.parse(s.slice(a,b+1))}
 function tripContext(t,scope){
@@ -1195,23 +1210,21 @@ function actSys(t){const nowL=partsIn(Date.now(),t.tz);const h=live(t.items).fin
 使用者這趟行程：${t.title}（${t.city||''}，${t.start}～${t.end}，${t.type||'公務'}）。現在當地時間 ${nowL.date} ${nowL.time}。${h?'住宿：'+h.title+(h.place?'，'+h.place:'')+'。':''}
 
 你除了回答問題，也能幫使用者整理這個行程 app 裡的資料：新增、修改、刪除、合併重複。使用者說「提醒我帶…」「幫我加…」「把…刪掉」「整理一下…」這類話，就是要你動資料，不是要你解釋。
-做法：先用一兩句話說你打算怎麼做（刪除或合併要講清楚是哪幾筆），然後在回覆「最後」附上一個 \`\`\`actions 區塊，內容是 JSON 陣列。app 會把變更列給使用者確認，按下「套用」才會真的改，所以不要說「已經加好了」，要說「要幫你加這些，確認後按套用」。
-格式：
-\`\`\`actions
-[{"op":"add","coll":"checklist","data":{"text":"茶葉"}},
- {"op":"update","coll":"spots","id":"既有的 id","data":{"hours":"10:00–18:00"}},
- {"op":"delete","coll":"todos","id":"既有的 id"}]
-\`\`\`
+做法：先用一兩句話說你打算怎麼做（刪除或合併要講清楚是哪幾筆，用名稱說，不要列 id），然後呼叫 propose_changes 工具，把所有變更一次放進 actions。app 會把變更列給使用者確認，按下「套用」才會真的改，所以不要說「已經加好了」，要說「確認後按套用」。不要把 JSON 寫在回覆文字裡。
+actions 的例子：{"op":"add","coll":"checklist","data":{"text":"茶葉","cat":"吃的"}}、{"op":"update","coll":"spots","id":"既有的 id","data":{"hours":"10:00–18:00"}}、{"op":"delete","coll":"todos","id":"既有的 id"}
 coll 與欄位：
 ${Object.entries(ACT).map(([k,a])=>`- ${k}（${a.n}）：${a.f}`).join('\n')}
-規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增（新增前先對照下面的清單，意思相同或已被涵蓋的就不要加）；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；只是單純問問題就不要附 actions。
+規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增（新增前先對照下面的清單，意思相同或已被涵蓋的就不要加）；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；只是單純問問題就不要呼叫工具。
 
 目前的資料（id｜內容）：
 ${dataIndex(t)}`}
-function parseActs(txt){const m=txt.match(/```actions\s*([\s\S]*?)```/);if(!m)return {text:txt.trim(),acts:null};let acts=null;try{const a=JSON.parse(m[1].trim());if(Array.isArray(a))acts=a.filter(x=>x&&ACT[x.coll]&&['add','update','delete'].includes(x.op))}catch(e){}
+const ACT_TOOL=()=>({name:'propose_changes',description:'提出要對使用者行程資料做的新增、修改、刪除。使用者按下套用後才會生效。',input_schema:{type:'object',properties:{actions:{type:'array',items:{type:'object',properties:{op:{type:'string',enum:['add','update','delete']},coll:{type:'string',enum:Object.keys(ACT)},id:{type:'string',description:'update、delete 時填既有資料的 id'},data:{type:'object',description:'add、update 時的欄位'}},required:['op','coll']}}},required:['actions']}});
+function cleanActs(a){return Array.isArray(a)?a.filter(x=>x&&ACT[x.coll]&&['add','update','delete'].includes(x.op)&&(x.op==='add'||x.id)):[]}
+function parseActs(txt){txt=String(txt||'');const cut=txt.indexOf('```actions');if(cut>=0&&!/```actions\s*[\s\S]*?```/.test(txt))return {text:txt.slice(0,cut).trim(),acts:null};const m=txt.match(/```actions\s*([\s\S]*?)```/);if(!m)return {text:txt.trim(),acts:null};let acts=null;try{const a=JSON.parse(m[1].trim());if(Array.isArray(a))acts=a.filter(x=>x&&ACT[x.coll]&&['add','update','delete'].includes(x.op))}catch(e){}
   return {text:txt.replace(m[0],'').trim()||'要做這些變更：',acts:acts&&acts.length?acts:null}}
+const FLD={text:'內容',note:'備註',cat:'類別',must:'必要',done:'完成',name:'名稱',title:'標題',body:'內文',kind:'類型',desc:'說明',hours:'營業時間',place:'地點',tips:'提醒',url:'網址',ticket:'購票網址',date:'日期',time:'時間',end:'結束',detail:'說明',due:'期限',org:'單位',role:'職稱',background:'背景',topics:'想談',asks:'想請對方幫忙',contact:'聯絡方式',intro:'簡介',address:'地址',where:'哪裡買',short:'簡稱',notes:'重點'};
 function actLabel(t,a){const A=ACT[a.coll];const ex=a.id&&(t[A.c]||[]).find(x=>x.id===a.id);const nm=a.op==='add'?A.t(a.data||{}):ex?A.t(ex):'（找不到這筆）';
-  const ch=a.op==='update'&&a.data?'　→ '+Object.entries(a.data).map(([k,v])=>`${k}：${String(v).slice(0,30)}`).join('、'):'';
+  const ch=a.op==='update'&&a.data?'　→ '+Object.entries(a.data).map(([k,v])=>`${FLD[k]||k}改成「${v===true?'是':v===false?'否':String(v).slice(0,40)}」`).join('、'):'';
   return `<div class="actrow ${a.op}"><span>${a.op==='add'?'＋':a.op==='delete'?'🗑':'✎'}</span><span class="tag">${A.n}</span><span>${esc(nm||'')}${esc(ch)}</span></div>`}
 async function applyActions(t,acts){const undo=[];const today=todayIn(t.tz);
   for(const a of acts){const A=ACT[a.coll];if(!A)continue;const coll=A.c;
@@ -1275,8 +1288,9 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
         S.chat.push({role:'user',content,show:q||'（附件）',nimg:atts.length});$('#cQ',s).value='';const sent=atts;atts=[];showAtt();draw();
         log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;
         const conv=S.chat;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}const cid=S.chatId,cat=S.chatAt;
-        let ans;try{ans=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:2500})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
-        const p=parseActs(ans);conv.push({role:'assistant',content:ans,acts:p.acts||undefined});
+        let res;try{res=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:3000,tools:[ACT_TOOL()],raw:true})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
+        const p=parseActs(res.text);let acts=[];res.calls.forEach(c=>{if(c.name==='propose_changes')acts.push(...cleanActs((c.input||{}).actions))});if(!acts.length&&p.acts)acts=p.acts;
+        conv.push({role:'assistant',content:p.text||(acts.length?'要做這些變更，確認後按套用：':'（沒有內容）'),acts:acts.length?acts:undefined});
         if(S.chat===conv&&T()===t){await persistChat();draw()}
         else if(T()===t){const keep=[S.chat,S.chatId,S.chatAt];S.chat=conv;S.chatId=cid;S.chatAt=cat;await persistChat();[S.chat,S.chatId,S.chatAt]=keep;toast('剛剛那題 AI 回答了，在「AI 對話」紀錄裡',4000)}
       }catch(e){draw();toast(e.message,4500)}
