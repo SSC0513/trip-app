@@ -274,6 +274,7 @@ details.card[open]>summary::after{content:'▴'}
 .linkbtn{border:none;background:none;color:var(--accent);padding:0;font-size:13px;cursor:pointer}
 .review dt{font-weight:600;margin-top:10px;font-size:14px}
 .review dd{margin:3px 0 0;white-space:pre-wrap;font-family:"Songti TC","Noto Serif TC",Georgia,serif;font-size:15.5px;line-height:1.75}
+.dnlab{width:auto!important;height:auto!important;white-space:nowrap;background:rgba(255,255,255,.94);border-radius:6px;padding:2px 7px;font-size:12px;line-height:1.3;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:none}.dnlab b{display:block;font-weight:600}.dnlab span{display:block;font-size:10px;color:#6b7480}
 </style>
 </head>
 <body>
@@ -1014,9 +1015,10 @@ function viewNotes(v,t){
   $('#nV').onclick=e=>{const b=e.target.closest('button');if(b){S.noteV=b.dataset.v;render()}};
   v.querySelectorAll('[data-nrow]').forEach(el=>el.onclick=e=>{if(e.target.tagName==='IMG')return;noteSheet(t.notes.find(x=>x.id===el.dataset.nrow))});
   if($('#dnMap')){const box=$('#dnMapBox .mapc');if(box)box.style.height='62vh';
-    mountMap('dnMap',{points:geo.map((n,i)=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);return {lat:n.lat,lng:n.lng,label:i+1,color:'#a8326d',popup:`<b>${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}</b>${n.place?'・'+esc(n.place):''}<br>${esc((n.text||'（照片）').slice(0,80))}${(n.photos||[]).length?`<br><span style="color:#6b7480">${n.photos.length} 張照片</span>`:''}<br><a href="#" data-nopen="${n.id}">打開這篇</a>`}}),
+    const dm=mountMap('dnMap',{points:geo.map((n,i)=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);return {lat:n.lat,lng:n.lng,label:i+1,color:'#a8326d',popup:`<b>${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}</b>${n.place?'・'+esc(n.place):''}<br>${esc((n.text||'（照片）').slice(0,80))}${(n.photos||[]).length?`<br><span style="color:#6b7480">${n.photos.length} 張照片</span>`:''}<br><a href="#" data-nopen="${n.id}">打開這篇</a>`}}),
       lines:geo.slice(1).map((n,i)=>({a:geo[i],b:n,color:'#d9a5c0',dash:'2 8'})),center:t.mapCenter,
-      onPopup:el=>{const a=el.querySelector('[data-nopen]');if(a)a.onclick=ev=>{ev.preventDefault();noteSheet(t.notes.find(x=>x.id===a.dataset.nopen))}}})}
+      onPopup:el=>{const a=el.querySelector('[data-nopen]');if(a)a.onclick=ev=>{ev.preventDefault();noteSheet(t.notes.find(x=>x.id===a.dataset.nopen))}}});
+    if(dm)geo.forEach(n=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);const first=(n.text||'').trim().split('\n')[0];const ti=first?(first.length>14?first.slice(0,14)+'…':first):(n.place||'（照片）');L.marker([n.lat,n.lng],{interactive:false,keyboard:false,icon:L.divIcon({className:'dnlab',html:`<b>${esc(ti)}</b><span>${+lt.date.slice(5,7)}/${+lt.date.slice(8)} ${esc(lt.time)}</span>`,iconSize:null,iconAnchor:[-16,12]})}).addTo(dm)})}
   bindNoteEdits(v);bindReview(v,t);
 }
 function bindNoteEdits(root){root.querySelectorAll('[data-ne]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=T().notes.find(x=>x.id===b.dataset.ne);noteSheet(n)})}
@@ -1076,11 +1078,11 @@ function noteSheet(n,destInit){
       const nm=pos?nearPlaceName(t,pos):'';r.place=nm||(it&&it.place&&pos&&it.lat&&hav(pos,it)<0.35?it.title:r.place);head();
       if(pos&&!r.place){const g=await reverseGeo(pos);if(g&&!manual){r.place=g;head()}}};
     let pm=null,pmk=null;
-    const posUI=()=>{$('#jPos',s).textContent=pos?`已記下（${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}）`:'還沒有位置';$('#jClr',s).classList.toggle('hidden',!pos);
+    const posUI=()=>{$('#jPos',s).textContent=pos?`已記下：${r.place||'未命名的點'}（${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}）`:'還沒有位置';$('#jClr',s).classList.toggle('hidden',!pos);
       if(pm){if(pmk)pmk.remove();pmk=null;if(pos)pmk=L.circleMarker([pos.lat,pos.lng],{radius:9,color:'#fff',weight:2,fillColor:'#a8326d',fillOpacity:1}).addTo(pm)}};
     const noPos=()=>{if(!pos&&!r.place){const w=$('#jWhere',s);w.innerHTML='・<a href="#" id="jNoPos">📍 沒抓到位置，點這裡選</a>';$('#jNoPos',s).onclick=e=>{e.preventDefault();$('#jAdv',s).classList.remove('hidden');openPick()}}};
     const setPos=async(p,name,itemId)=>{manual=true;pos={lat:+p.lat,lng:+p.lng};if(name){r.place=name;$('#nPl',s).value=name}if(itemId){r.itemId=itemId;$('#nI',s).value=itemId}head();posUI();
-      if(!name&&!r.place){const nm=nearPlaceName(t,pos)||await reverseGeo(pos);if(nm&&!r.place){r.place=nm;$('#nPl',s).value=nm;head()}}};
+      if(!name){const at=pos;const nm=nearPlaceName(t,at)||await reverseGeo(at);if(pos===at){r.place=nm||undefined;$('#nPl',s).value=nm||'';head();posUI()}}};
     const openPick=()=>{const bx=$('#jPickBox',s);bx.classList.remove('hidden');const d=partsIn(ms,tzN).date;const seen=new Set();const cand=[];
       const add=(x,nm,itemId)=>{if(!x.lat||seen.has(nm))return;seen.add(nm);cand.push({lat:x.lat,lng:x.lng,nm,itemId})};
       live(t.items).filter(i=>i.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(i=>add(i,i.title.replace(/^入住\s*/,''),i.id));
@@ -1107,6 +1109,7 @@ function noteSheet(n,destInit){
     $('#jMore',s).onclick=()=>{const a=$('#jAdv',s);a.classList.toggle('hidden');$('#nI',s).value=r.itemId||'';$('#nPl',s).value=r.place||'';const pp=$('#nP',s);if(pp)pp.value=r.personId||''};
     const syncAdv=()=>{manual=true;r.itemId=$('#nI',s).value||undefined;const pp=$('#nP',s);if(pp)r.personId=pp.value||undefined;r.place=$('#nPl',s).value.trim()||undefined;head()};
     ['#nI','#nP','#nPl'].forEach(q=>{const el=$(q,s);if(el)el.onchange=syncAdv});
+    $('#nPl',s).onchange=()=>{syncAdv();const v=(r.place||'').toLowerCase();if(v.length>=2){const hit=[...live(t.spots),...live(t.items)].find(x=>x.lat&&((x.name||x.title||'').toLowerCase().includes(v)));if(hit){pos={lat:hit.lat,lng:hit.lng};if(pm)pm.setView([pos.lat,pos.lng],16)}}posUI()};
     $('#nX',s).onclick=closeSheet;
     if(!isNew)$('#nD',s).onclick=async()=>{if(confirm('刪除這篇？')){await remove('notes',r.id);closeSheet();render()}};
     $('#nS',s).onclick=async()=>{
@@ -1169,7 +1172,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.16・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.17・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
