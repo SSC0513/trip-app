@@ -302,7 +302,7 @@ const DB={db:null,
 
 /* ===================== 狀態 ===================== */
 const S={screen:'home',trips:{},cur:null,tab:'overview',day:null,settings:{owner:'SSC0513',repo:'trip-data',token:'',branch:'main'},dirty:{},syncing:false,lastSync:null,peopleOpen:{},noteFilter:'all'};
-const COLL=['items','guide','shopping','people','notes','todos','spots','legs','tickets','checklist'];
+const COLL=['items','guide','shopping','people','notes','todos','spots','legs','tickets','checklist','orgs','chats'];
 function T(){return S.trips[S.cur]}
 function live(arr){return (arr||[]).filter(x=>!x.deleted)}
 async function saveTrip(t,markDirty=true){
@@ -433,7 +433,7 @@ function md(src){
 function mapLink(q){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q)}
 
 /* ===================== 分頁 ===================== */
-const TABS=[['overview','🧭','總覽'],['plan','🗓','行程'],['spots','🎡','景點美食'],['transit','🚋','交通'],['people','👤','人物'],['notes','📔','日記'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
+const TABS=[['overview','🧭','總覽'],['plan','🗓','行程'],['spots','🎡','景點美食'],['transit','🚋','交通'],['people','🤝','拜訪'],['notes','📔','日記'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
 function renderTabs(){
   const fam=T()&&T().type==='家庭';
   $('#tabs').innerHTML=TABS.filter(([k])=>k!=='settings'&&!(fam&&k==='people')).map(([k,ic,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}"><span class="ic">${ic}</span>${n}</button>`).join('');
@@ -449,7 +449,7 @@ function renderHeader(){
 }
 $('#backBtn').onclick=()=>{S.screen='home';location.hash='';render();window.scrollTo(0,0)};
 $('#gearBtn').onclick=()=>{if(S.screen==='trip'){S.tab='settings';location.hash='t='+encodeURIComponent(S.cur)+'&settings'}else S.screen='settings';render();window.scrollTo(0,0)};
-async function openTrip(id,tab='overview'){S.cur=id;S.day=null;S.tab=tab;S.screen='trip';await DB.put('meta','cur',id);location.hash='t='+encodeURIComponent(id)+'&'+tab;render();window.scrollTo(0,0)}
+async function openTrip(id,tab='overview'){S.chat=[];S.chatId=null;S.chatAt=null;S.cur=id;S.day=null;S.tab=tab;S.screen='trip';await DB.put('meta','cur',id);location.hash='t='+encodeURIComponent(id)+'&'+tab;render();window.scrollTo(0,0)}
 function tripStatus(t){const today=todayIn('Asia/Taipei');
   if(t.start&&t.end&&today>=t.start&&today<=t.end){const n=Math.round((Date.parse(today)-Date.parse(t.start))/864e5)+1;return {c:'now',s:`進行中・第 ${n} 天`,g:0}}
   if(t.start&&today<t.start){const n=Math.round((Date.parse(t.start)-Date.parse(today))/864e5);return {c:'soon',s:n===1?'明天出發':`${n} 天後出發`,g:0}}
@@ -486,7 +486,7 @@ function render(){
   if(S.screen==='settings'){viewSettings(v,null);return}
   if(S.tab==='guide')S.tab='spots';
   if(S.tab==='map')S.tab='plan';
-  ({overview:viewOverview,plan:viewPlan,spots:viewSpots,transit:viewTransport,people:viewPeople,notes:viewNotes,todo:viewTodo,settings:viewSettings})[S.tab](v,t);
+  ({overview:viewOverview,plan:viewPlan,spots:viewSpots,transit:viewTransport,people:viewVisit,notes:viewNotes,todo:viewTodo,settings:viewSettings})[S.tab](v,t);
   hydratePhotos(v);
 }
 
@@ -746,10 +746,40 @@ function editShop(x){const isNew=!x.id;const r={...x};
   $('#sC',s).onclick=closeSheet;if(!isNew)$('#sD',s).onclick=async()=>{await remove('shopping',r.id);closeSheet();render()};
   $('#sS',s).onclick=async()=>{r.name=$('#sN',s).value.trim();if(!r.name)return;r.where=$('#sW',s).value.trim();r.note=$('#sO',s).value.trim();if(isNew)r.id=uid();await upsert('shopping',r);closeSheet();render()}})}
 
+/* ----- 拜訪：機構＋人物 ----- */
+const ORG_KIND=['機構','醫院','學校','學會','公司','政府單位','其他'];
+function viewVisit(v,t){v.innerHTML='<div id="orgBox"></div><div id="ppBox" style="margin-top:18px"></div>';
+  const os=live(t.orgs);const ps=live(t.people);const ob=$('#orgBox');
+  ob.innerHTML=`<div class="row"><h2 style="margin:0">機構・學會</h2><span class="spacer"></span><button class="btn small" id="addO">＋ 機構</button></div><p class="small muted" style="margin:4px 0 10px">這趟會去的醫院、學校、學會、公司。背景、想了解什麼、參訪後的重點。</p>
+  ${os.length?os.map(o=>{const open=S.peopleOpen['o'+o.id];const mem=ps.filter(p=>p.org&&(p.org.includes(o.name)||o.name.includes(p.org)||(o.short&&p.org.includes(o.short))));
+    return `<div class="card person"><div class="row" data-oopen="${o.id}" style="cursor:pointer"><div style="flex:1;min-width:0"><div class="pn"><span class="tag">${esc(o.kind||'機構')}</span>${esc(o.name)}</div><div class="po">${esc(o.short||'')}${mem.length?(o.short?'・':'')+mem.length+' 位相關人物':''}</div></div><span>${open?'▴':'▾'}</span></div>
+    ${open?`<dl class="kv">${o.intro?`<dt>簡介</dt><dd>${esc(o.intro)}</dd>`:''}${o.topics?`<dt>這次想了解／想談</dt><dd>${esc(o.topics)}</dd>`:''}${o.notes?`<dt>參訪重點</dt><dd>${esc(o.notes)}</dd>`:''}${o.address?`<dt>地址</dt><dd>${esc(o.address)}</dd>`:''}${mem.length?`<dt>相關人物</dt><dd>${mem.map(p=>esc(p.name+(p.role?'（'+p.role+'）':''))).join('、')}</dd>`:''}</dl>
+    <div class="links" style="margin-top:10px">${o.url?`<a href="${esc(o.url)}" target="_blank" rel="noopener">官網</a>`:''}${o.address?`<a href="${mapLink(o.name+' '+o.address)}" target="_blank" rel="noopener">地圖</a>`:''}<button data-oe="${o.id}">編輯</button></div>`:''}</div>`}).join(''):'<div class="muted small" style="margin-bottom:6px">還沒有機構。</div>'}`;
+  ob.querySelectorAll('[data-oopen]').forEach(el=>el.onclick=()=>{const k='o'+el.dataset.oopen;S.peopleOpen[k]=!S.peopleOpen[k];render()});
+  ob.querySelectorAll('[data-oe]').forEach(b=>b.onclick=()=>editOrg(t.orgs.find(x=>x.id===b.dataset.oe)));
+  $('#addO').onclick=()=>editOrg({});
+  viewPeople($('#ppBox'),t)}
+function editOrg(o){const t=T();const isNew=!o.id;const r={...o};
+  sheet(`<h3>${isNew?'新增機構':'編輯機構'}</h3>
+  <div class="f2"><label class="f"><span>名稱</span><input id="oN" value="${esc(r.name||'')}"></label><label class="f"><span>類型</span><select id="oK">${ORG_KIND.map(k=>`<option ${r.kind===k?'selected':''}>${k}</option>`).join('')}</select></label></div>
+  <label class="f"><span>簡稱或中文名（可留空）</span><input id="oS" value="${esc(r.short||'')}"></label>
+  <label class="f"><span>簡介</span><textarea id="oI" style="min-height:110px">${esc(r.intro||'')}</textarea></label>
+  <button class="btn small" id="oAI" style="margin:-4px 0 10px">🤖 請 AI 查簡介</button>
+  <label class="f"><span>這次想了解／想談</span><textarea id="oT">${esc(r.topics||'')}</textarea></label>
+  <label class="f"><span>參訪重點（去了之後寫）</span><textarea id="oNo">${esc(r.notes||'')}</textarea></label>
+  <label class="f"><span>地址</span><input id="oA" value="${esc(r.address||'')}"></label>
+  <label class="f"><span>官網</span><input id="oU" value="${esc(r.url||'')}" placeholder="https://"></label>
+  <div class="actions">${isNew?'':'<button class="btn danger" id="oD">刪除</button>'}<span class="spacer"></span><button class="btn" id="oX">取消</button><button class="btn primary" id="oOk">儲存</button></div>`,s=>{
+  $('#oX',s).onclick=closeSheet;if(!isNew)$('#oD',s).onclick=async()=>{if(confirm('刪除這個機構？')){await remove('orgs',r.id);closeSheet();render()}};
+  $('#oAI',s).onclick=async()=>{const nm=$('#oN',s).value.trim();if(!nm){toast('先填名稱');return}if(!hasKey()){toast('要先在設定填 Claude API 金鑰');return}const b=$('#oAI',s);b.disabled=true;b.textContent='查詢中…';
+    try{const a=await callClaude([{role:'user',content:`${tripContext(t,'none')}\n\n請上網查「${nm}」，寫一段給來訪者看的簡介：是什麼單位、規模、強項、跟智慧醫療或 AI 有關的重點、近期的大事。150 字以內，平實，不要條列符號以外的格式。不確定的不要寫。`}],{max:700});const el=$('#oI',s);el.value=(el.value.trim()?el.value.trim()+'\n\n':'')+a}
+    catch(e){toast(e.message,4000)}finally{b.disabled=false;b.textContent='🤖 請 AI 查簡介'}};
+  $('#oOk',s).onclick=async()=>{r.name=$('#oN',s).value.trim();if(!r.name){toast('請填名稱');return}Object.assign(r,{kind:$('#oK',s).value,short:$('#oS',s).value.trim(),intro:$('#oI',s).value,topics:$('#oT',s).value,notes:$('#oNo',s).value,address:$('#oA',s).value.trim(),url:$('#oU',s).value.trim()});if(isNew)r.id=uid();await upsert('orgs',r);S.peopleOpen['o'+r.id]=true;closeSheet();render()}})}
+
 /* ----- 人物 ----- */
 function viewPeople(v,t){
   const ps=live(t.people);
-  v.innerHTML=`<div class="row"><h2 style="margin:0">人物</h2><span class="spacer"></span><button class="btn small" id="addP">＋ 新增</button></div><p class="small muted" style="margin:4px 0 10px">會前準備想談什麼；見面後按「＋會後紀錄」，答應的事加到「追蹤」。</p>
+  v.innerHTML=`<div class="row"><h2 style="margin:0">人物</h2><span class="spacer"></span><button class="btn small" id="addP">＋ 人物</button></div><p class="small muted" style="margin:4px 0 10px">這趟要拜訪、或可能遇到的人。會前準備想談什麼；見面後按「＋會後紀錄」，答應的事加到「追蹤」。</p>
   ${ps.length?ps.map(p=>{const open=S.peopleOpen[p.id];const ns=live(t.notes).filter(n=>n.personId===p.id);const td=live(t.todos).filter(x=>x.personId===p.id);
     return `<div class="card person"><div class="row" data-open="${p.id}" style="cursor:pointer"><div style="flex:1;min-width:0"><div class="pn">${esc(p.name)}</div><div class="po">${esc([p.role,p.org].filter(Boolean).join('・'))}</div></div><span class="small muted">${ns.length?ns.length+' 則紀錄':''}${td.filter(x=>!x.done).length?'・'+td.filter(x=>!x.done).length+' 待追蹤':''}</span><span>${open?'▴':'▾'}</span></div>
     ${open?`<dl class="kv">${p.background?`<dt>背景</dt><dd>${esc(p.background)}</dd>`:''}${p.topics?`<dt>這次想談</dt><dd>${esc(p.topics)}</dd>`:''}${p.asks?`<dt>想請對方幫忙</dt><dd>${esc(p.asks)}</dd>`:''}${p.contact?`<dt>聯絡方式</dt><dd>${esc(p.contact)}</dd>`:''}</dl>
@@ -914,7 +944,7 @@ function viewSettings(v,t){
   <p class="small muted">不用登入資料：會打開你手機或電腦上已經登入的那個 AI，問題也會先複製好。</p></div>
   <div class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div class="card small muted">行旅 v1.5.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div class="card small muted">行旅 v1.6・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   $('#updBtn').onclick=checkUpdate;
   $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;S.chatModel=null;await DB.put('meta','settings',S.settings);toast('已儲存')};
   $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
@@ -984,7 +1014,7 @@ function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');re
   if(!hasKey())return legacyAI(prefill);
   let imgs=[];let scope='day';let withPos=true;
   S.chatModel=S.chatModel||S.settings.model||'claude-haiku-5-5';
-  sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><select id="cM" class="inp" style="font-size:13px;padding:4px 6px">${MODELS.map(([k,n])=>`<option value="${k}" ${S.chatModel===k?'selected':''}>${n}</option>`).join('')}</select></div>
+  sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><button class="btn small" id="cHist">🕘 對話紀錄</button><select id="cM" class="inp" style="font-size:13px;padding:4px 6px">${MODELS.map(([k,n])=>`<option value="${k}" ${S.chatModel===k?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="chatlog" id="cLog"></div>
   <div class="chips" id="cChips">${PHRASES_ASK.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
   <label class="f" style="margin-bottom:6px"><textarea id="cQ" style="min-height:70px" placeholder="想問什麼？">${esc(prefill)}</textarea></label>
@@ -993,8 +1023,11 @@ function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');re
   <div class="seg" id="cScope" style="margin-top:8px"><button data-v="day" class="on">附這一天</button><button data-v="all">附整趟</button><button data-v="none">不附行程</button></div>
   <div class="actions"><button class="btn small" id="cNew">新對話</button><span class="spacer"></span><button class="btn" id="cX">關閉</button><button class="btn primary" id="cGo">送出</button></div>`,s=>{
     const log=$('#cLog',s);
-    const draw=()=>{log.innerHTML=S.chat.map((m,i)=>m.role==='user'?`<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 張照片）</span>`:''}</div>`:`<div class="ca">${md(m.content)}<div class="links"><button data-savenote="${i}">存成紀錄</button></div></div>`).join('');log.scrollTop=log.scrollHeight;
-      log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.savenote];const q=S.chat[+b.dataset.savenote-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(t.tz),text:`問：${q?q.show:''}\n\n${m.content}`,photos:[]});toast('已存到紀錄')})};
+    const draw=()=>{log.innerHTML=S.chat.map((m,i)=>m.role==='user'?`<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 張照片）</span>`:''}</div>`:`<div class="ca">${md(m.content)}<div class="links">${m.saved?`<span class="small" style="color:var(--ok)">✓ 已存到：${esc(m.saved.txt)}</span><button data-undo="${i}">復原</button>`:`<button data-autosave="${i}">📥 存起來</button><button data-savenote="${i}">存到日記</button>`}</div></div>`).join('');log.scrollTop=log.scrollHeight;
+      log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.savenote];const q=S.chat[+b.dataset.savenote-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(t.tz),text:`問：${q?q.show:''}\n\n${m.content}`,photos:[]});toast('已存到日記')});
+      log.querySelectorAll('[data-autosave]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.autosave;const m=S.chat[i],q=S.chat[i-1];b.disabled=true;b.textContent='AI 整理中…';
+        try{m.saved=await autoFile(t,q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存起來'}});
+      log.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.undo];for(const [c,id] of m.saved.ids)await remove(c,id);m.saved=null;await persistChat();draw();render();toast('已復原')})};
     draw();
     $('#cM',s).onchange=()=>{S.chatModel=$('#cM',s).value};
     $('#cChips',s).onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const q=$('#cQ',s);q.value=b.textContent;q.focus()};
@@ -1003,7 +1036,8 @@ function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');re
     $('#cCam',s).onclick=()=>{const i=$('#camIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
     $('#cPick',s).onclick=()=>{const i=$('#fileIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
     $('#cX',s).onclick=closeSheet;
-    $('#cNew',s).onclick=()=>{S.chat=[];draw()};
+    $('#cNew',s).onclick=()=>{S.chat=[];S.chatId=null;S.chatAt=null;draw()};
+    $('#cHist',s).onclick=chatHistory;
     $('#cGo',s).onclick=async()=>{const q=$('#cQ',s).value.trim();if(!q&&!imgs.length)return;
       const btn=$('#cGo',s);btn.disabled=true;btn.textContent='思考中…';
       try{let ctx='';if(!S.chat.length)ctx=tripContext(t,scope)+'\n\n';
@@ -1011,7 +1045,7 @@ function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');re
         const content=[...imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})),{type:'text',text:ctx+q}];
         S.chat.push({role:'user',content,show:q,nimg:imgs.length});draw();
         const ans=await callClaude(S.chat.map(m=>({role:m.role,content:m.content})),{model:S.chatModel});
-        S.chat.push({role:'assistant',content:ans});$('#cQ',s).value='';imgs=[];$('#cImgs',s).textContent='';draw();
+        S.chat.push({role:'assistant',content:ans});await persistChat();$('#cQ',s).value='';imgs=[];$('#cImgs',s).textContent='';draw();
       }catch(e){S.chat.pop();draw();toast(e.message,4000)}
       finally{btn.disabled=false;btn.textContent='送出'}};
   })}
@@ -1025,6 +1059,51 @@ function legacyAI(prefill=''){const t=T();
   $('#aChips',s).onclick=e=>{const b=e.target.closest('.chip');if(b)$('#aQ',s).value=b.textContent};
   $('#aX',s).onclick=closeSheet;
   $('#aGo',s).onclick=async()=>{await copyAndOpenAI(aiPrompt(t,scope,$('#aQ',s).value.trim()));closeSheet()}})}
+
+/* ----- AI 對話紀錄、自動歸檔 ----- */
+async function persistChat(){if(!S.chat.length||!T())return;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}
+  const txt=m=>typeof m.content==='string'?m.content:m.content.filter(c=>c.type==='text').map(c=>c.text).join('');
+  const f=S.chat.find(m=>m.role==='user');
+  await upsert('chats',{id:S.chatId,at:S.chatAt,title:((f&&f.show)||'（照片）').slice(0,40),msgs:S.chat.map(m=>({role:m.role,text:txt(m),show:m.show,nimg:m.nimg||undefined,saved:m.saved||undefined}))})}
+function chatHistory(){const t=T();const cs=live(t.chats).sort((a,b)=>b.at.localeCompare(a.at));
+  sheet(`<div class="row"><h3 style="margin:0">AI 對話紀錄</h3><span class="spacer"></span><button class="btn small" id="hBack">‹ 回對話</button></div>
+  <div style="margin-top:10px">${cs.length?cs.map(c=>{const lt=partsIn(new Date(c.at).getTime(),t.tz);const n=c.msgs.filter(m=>m.role==='user').length;const sv=c.msgs.filter(m=>m.saved).length;
+    return `<div class="near" data-hc="${c.id}" style="cursor:pointer"><div class="grow"><div class="nm">${esc(c.title)}</div><div class="small muted">${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}・${n} 個問題${sv?'・已存 '+sv+' 則':''}</div></div><button class="btn small" data-hd="${c.id}">刪除</button></div>`}).join(''):'<div class="empty">還沒有對話。</div>'}</div>`,s=>{
+  $('#hBack',s).onclick=()=>openAI();
+  s.querySelectorAll('[data-hc]').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-hd]'))return;const c=t.chats.find(x=>x.id===el.dataset.hc);S.chatId=c.id;S.chatAt=c.at;S.chat=c.msgs.map(m=>({role:m.role,content:m.text,show:m.show,nimg:m.nimg,saved:m.saved}));openAI()});
+  s.querySelectorAll('[data-hd]').forEach(b=>b.onclick=async e=>{e.stopPropagation();if(!confirm('刪除這段對話？（已經存起來的資料不會刪）'))return;await remove('chats',b.dataset.hd);if(S.chatId===b.dataset.hd){S.chat=[];S.chatId=null;S.chatAt=null}chatHistory()})})}
+const FILE_NAME={spots:'景點美食',transport:'交通',city:'城市資訊',people:'人物',orgs:'機構',todos:'追蹤',checklist:'行前準備',items:'行程',notes:'日記'};
+async function autoFile(t,q,a){
+  const have=[...live(t.spots).map(x=>x.name),...live(t.people).map(x=>x.name),...live(t.orgs).map(x=>x.name),...live(t.guide).map(x=>x.title)].join('、');
+  const txt=await callClaude([{role:'user',content:`我在用行程 app，這趟是 ${t.title}（${t.start}～${t.end}，${t.city||''}）。下面是我問助理的一段問答，請把值得留下來的內容整理成資料，放到最合適的欄位。
+
+分類規則：
+- 景點、餐廳、小吃、店、活動 → spots（一個地方一筆）
+- 怎麼搭車、票價、叫車、機場往返 → guide，tab 填 "transport"
+- 城市背景、習俗、常用語、天氣穿著 → guide，tab 填 ""
+- 人 → people；醫院、學校、學會、公司等單位 → orgs
+- 之後要做、要回覆、要追蹤的事 → todos；出發前要準備的東西 → checklist
+- 有明確日期時間、要排進行程的 → items
+- 個人感想，或以上都不合適 → notes
+規則：只用問答裡的事實，不要自己補；一段回答可以拆到多個欄位；已經有的不要重複（已有：${have||'無'}）；沒有值得留的就回 {}。guide 的 body 要精簡成之後查得到重點的幾行，用「- 」列點。
+
+只回覆 JSON，沒有的欄位省略：
+{"spots":[{"name":"","kind":"景點｜活動｜美食｜購物｜夜間","desc":"","hours":"","place":"","lat":0,"lng":0,"tips":"","url":"","ticket":""}],"guide":[{"title":"","body":"","tab":"transport 或空字串"}],"people":[{"name":"","org":"","role":"","background":"","topics":""}],"orgs":[{"name":"","kind":"機構｜醫院｜學校｜學會｜公司｜政府單位｜其他","intro":"","address":"","url":"","topics":""}],"todos":[{"text":"","due":"YYYY-MM-DD"}],"checklist":[{"text":"","note":""}],"items":[{"date":"YYYY-MM-DD","time":"HH:MM","kind":"city|food|meeting|transport|other","title":"","place":"","detail":""}],"notes":[{"text":""}]}
+
+【我問】${q}
+【回答】${a}`}],{search:false,max:3000});
+  const j=parseJSONReply(txt);const ids=[];const cnt={};
+  const add=async(coll,rec,label)=>{rec.id=uid();await upsert(coll,rec);ids.push([coll,rec.id]);cnt[label]=(cnt[label]||0)+1};
+  for(const r of j.spots||[])if(r.name){if(!r.lat)delete r.lat,delete r.lng;await add('spots',r,'spots')}
+  for(const r of j.guide||[])if(r.title&&r.body){const tr=r.tab==='transport';await add('guide',{title:r.title,body:r.body,tab:tr?'transport':undefined},tr?'transport':'city')}
+  for(const r of j.people||[])if(r.name)await add('people',r,'people');
+  for(const r of j.orgs||[])if(r.name)await add('orgs',r,'orgs');
+  for(const r of j.todos||[])if(r.text)await add('todos',{text:r.text,due:/^\d{4}-\d{2}-\d{2}$/.test(r.due||'')?r.due:undefined,done:false},'todos');
+  for(const r of j.checklist||[])if(r.text)await add('checklist',{text:r.text,note:r.note||'',done:false},'checklist');
+  for(const r of j.items||[])if(r.title&&/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))await add('items',{...r,kind:KIND[r.kind]?r.kind:'other'},'items');
+  for(const r of j.notes||[])if(r.text)await add('notes',{text:r.text,at:nowISO(),date:todayIn(t.tz),photos:[]},'notes');
+  if(!ids.length)throw new Error('AI 覺得這段沒有需要留的內容；要留的話按「存到日記」');
+  return {txt:Object.entries(cnt).map(([k,n])=>`${FILE_NAME[k]} ${n} 筆`).join('、'),ids}}
 
 /* ----- 景點美食 ----- */
 const SPOT_KIND={'景點':'city','活動':'city','美食':'food','購物':'city','夜間':'city'};
@@ -1218,7 +1297,8 @@ const SCHEMA_TXT=`請只回覆一個 JSON（放在 \`\`\`json 區塊裡），格
  "shopping": [{"name":"品項","where":"哪裡買"}],
  "spots": [{"name":"景點、活動或餐廳","kind":"景點｜活動｜美食｜購物｜夜間","desc":"說明","when":"日期或時段","hours":"營業時間","place":"地點","lat":緯度,"lng":經度,"tips":"提醒","url":"官網","ticket":"購票網址","wiki":"英文維基條目"}],
  "todos": [{"text":"要做的事","due":"YYYY-MM-DD"}],
- "checklist": [{"text":"行前要準備的事"}]
+ "checklist": [{"text":"行前要準備的事"}],
+ "orgs": [{"name":"機構、學會或公司","kind":"機構｜醫院｜學校｜學會｜公司｜政府單位｜其他","intro":"簡介","address":"地址","url":"官網","topics":"這次想了解的事"}]
 }
 規則：時間一律用當地時間；跨日航班的抵達另外寫在 detail；已經存在的項目不要重複；用繁體中文、平實的語氣。`;
 function genSheet(tripId){const t=tripId&&S.trips[tripId];
@@ -1242,7 +1322,7 @@ async function applyGen(txt,tripId){
     t={id,title:tr.title||'新行程',type:tr.type==='家庭'?'家庭':'公務',city:tr.city||'',start:tr.start,end:tr.end,tz:tr.tz||'Asia/Taipei',homeTz:'Asia/Taipei',summary:tr.summary||'',metaUpdatedAt:nowISO(),items:[],guide:[],shopping:[],people:[],notes:[],todos:[]}}
   else if(j.trip){const tr=j.trip;['summary','city'].forEach(k=>{if(tr[k]&&!t[k])t[k]=tr[k]});bumpMeta(t)}
   let n=0;
-  for(const c of ['items','people','guide','shopping','todos','spots','checklist']){for(const r of (j[c]||[])){const rec={...r,id:r.id||uid(),updatedAt:nowISO()};if(c==='todos')rec.done=!!rec.done;if(c==='shopping')rec.done=!!rec.done;t[c]=t[c]||[];const i=t[c].findIndex(x=>x.id===rec.id);if(i<0)t[c].push(rec);else t[c][i]=rec;n++}}
+  for(const c of ['items','people','guide','shopping','todos','spots','checklist','orgs']){for(const r of (j[c]||[])){const rec={...r,id:r.id||uid(),updatedAt:nowISO()};if(c==='todos')rec.done=!!rec.done;if(c==='shopping')rec.done=!!rec.done;t[c]=t[c]||[];const i=t[c].findIndex(x=>x.id===rec.id);if(i<0)t[c].push(rec);else t[c][i]=rec;n++}}
   await saveTrip(t);
   if(!tripId){await openTrip(t.id)}
   return `已加入 ${n} 筆`;
