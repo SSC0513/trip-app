@@ -1001,10 +1001,10 @@ function noteSheet(n,destInit){
   <div id="jAdv" class="hidden"><div class="f2"><label class="f"><span>屬於哪個行程</span><select id="nI"><option value="">（無）</option>${itemsOpt()}</select></label>
   ${t.type==='家庭'?'':`<label class="f"><span>跟誰有關</span><select id="nP"><option value="">（無）</option>${peopleOpt}</select></label>`}</div>
   <label class="f"><span>地點</span><input id="nPl" value="${esc(r.place||'')}"></label></div>
-  ${isNew?`<div class="row small" style="margin-bottom:8px"><span class="muted">存到</span><div class="seg small" id="jDest">${['日記','票券','單據','雜記'].map(k=>`<button data-v="${k}" class="${k===(destInit||'日記')?'on':''}">${k}</button>`).join('')}</div><span class="spacer"></span><button class="btn small" id="nAsk">🤖 拿去問 AI</button></div>`:''}
-  <div class="actions"><button class="btn" id="nCam">📷</button><button class="btn" id="nPick">🖼</button>${isNew?'':'<button class="btn danger" id="nD">刪除</button>'}<span class="spacer"></span><button class="btn" id="nX">取消</button><button class="btn primary" id="nS">存</button></div>`,s=>{
+  ${isNew?`<div class="row small" style="margin-bottom:8px"><span class="muted">存到</span><div class="seg small" id="jDest">${['日記','票券','單據','雜記'].map(k=>`<button data-v="${k}" class="${k===(destInit||'日記')?'on':''}">${k}</button>`).join('')}</div><span class="spacer"></span><button class="btn small" id="nAsk">🤖 問 AI</button></div>`:''}
+  <div class="actions"><button class="btn" id="nCam">📷</button><button class="btn" id="nPick">🖼</button>${isNew?'':'<button class="btn danger" id="nD">刪除</button>'}<span class="spacer"></span><button class="btn" id="nX">取消</button><button class="btn primary" id="nS">${isNew?'存到'+(destInit||'日記'):'儲存'}</button></div>`,s=>{
     let dest=destInit||'日記';
-    if(isNew){$('#jDest',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;dest=b.dataset.v;s.querySelectorAll('#jDest button').forEach(x=>x.classList.toggle('on',x===b));$('#nT',s).placeholder=dest==='日記'?'寫點什麼…':'這是什麼？（可留空）例如：機場巴士收據'};
+    if(isNew){$('#jDest',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;dest=b.dataset.v;s.querySelectorAll('#jDest button').forEach(x=>x.classList.toggle('on',x===b));$('#nS',s).textContent='存到'+dest;$('#nT',s).placeholder=dest==='日記'?'寫點什麼…':'這是什麼？（可留空）例如：機場巴士收據'};
       $('#nAsk',s).onclick=async()=>{const q=$('#nT',s).value.trim();const im=[];for(const p of pendingPhotos)im.push(await blobToB64(await resizeImage(p.blob,1200,.8)));if(!q&&!im.length){toast('先寫問題或拍一張');return}closeSheet();openAI(q,im)}}
     s.classList.add('jsheet');
     const head=()=>{const lt=partsIn(ms,t.tz);const l=dateLabel(lt.date);$('#jWhen',s).textContent=`${l.md}（${l.wd}）${lt.time}${photoMeta?'（照片時間）':''}`;
@@ -1090,7 +1090,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.12・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.12.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
