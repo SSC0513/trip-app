@@ -178,6 +178,24 @@ nav.tabs button{font-size:10.5px;white-space:nowrap;letter-spacing:-.2px}
 .mapbox.full .mapc{height:100%!important;border-radius:0;border:none}
 .mapbox.full .mapbtns{top:calc(10px + var(--safe-t))}
 .mk.sm{width:16px;height:16px;font-size:9px;border-width:1.5px}
+/* AI 對話 */
+.sheet.chat{display:flex;flex-direction:column;height:90vh;max-width:680px}
+.sheet.chat .chatlog{flex:1;max-height:none;min-height:0;margin:8px 0 6px}
+.chatempty{color:var(--muted);font-size:13px;line-height:1.7;text-align:center;padding:36px 14px}
+.chips.mini{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 6px;gap:5px}
+.chips.mini::-webkit-scrollbar{display:none}
+.chip.mini{font-size:12px;color:#8a93a0;padding:3px 9px;border-color:#eceef1;white-space:nowrap;flex:none}
+.cbar{display:flex;gap:6px;align-items:flex-end}
+.cbar textarea{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:16px;resize:none;line-height:1.4}
+.cbar .btn{padding:8px 10px}
+.actbox{border:1px solid #d9e3f3;background:#fff;border-radius:10px;padding:6px 9px;margin-top:8px}
+.actrow{display:flex;gap:6px;align-items:baseline;font-size:13px;padding:3px 0}
+.actrow.delete{color:#b3261e}
+.links button.go{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.navrow{display:flex;gap:10px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line);background:#fff;user-select:none;-webkit-user-select:none}
+.navrow .hd{touch-action:none;cursor:grab;color:var(--muted);font-size:18px;padding:2px 8px}
+.navrow.drag{background:var(--accent-soft)}
+.navrow:nth-child(4){border-bottom:3px solid var(--accent)}
 /* 總覽 */
 nav.tabs button.sec{display:none}
 @media(min-width:900px){nav.tabs button.sec{display:flex}nav.tabs button.more{display:none}nav.tabs{overflow-y:auto}}
@@ -260,6 +278,7 @@ details.card[open]>summary::after{content:'▴'}
 <input type="file" id="fileIn" accept="image/*" multiple class="hidden">
 <input type="file" id="camIn" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="importIn" accept=".json,application/json" class="hidden">
+<input type="file" id="anyIn" accept="image/*,application/pdf,text/*,.md,.csv,.json,.heic" multiple class="hidden">
 
 <script src="lib/leaflet.js"></script>
 <script>
@@ -449,13 +468,27 @@ function mapLink(q){return 'https://www.google.com/maps/search/?api=1&query='+en
 
 /* ===================== 分頁 ===================== */
 const TABS=[['overview','🧭','總覽'],['plan','🗓','行程'],['spots','🎡','景點美食'],['people','🤝','Networking'],['transit','🚋','交通'],['prep','🧳','行前準備'],['tickets','🎫','票據'],['notes','📔','日記'],['misc','🗒','雜記'],['todo','↪️','後續'],['chats','💬','AI 對話'],['settings','⚙︎','設定']];
+function navOrder(){const fam=T()&&T().type==='家庭';const all=TABS.map(x=>x[0]).filter(k=>k!=='settings'&&!(fam&&k==='people'));
+  const man=S.settings.navOrder;if(man&&man.length){const o=man.filter(k=>all.includes(k));all.forEach(k=>{if(!o.includes(k))o.push(k)});return o}
+  const use=S.navAuto||{};const def=['overview','plan','spots',fam?'transit':'people'];
+  return ['overview',...all.filter(k=>k!=='overview').sort((a,b)=>((use[b]||0)-(use[a]||0))||((def.includes(b)?1:0)-(def.includes(a)?1:0)))]}
+function tabDef(k){return TABS.find(x=>x[0]===k)}
 function renderTabs(){
-  const fam=T()&&T().type==='家庭';const prim=['overview','plan','spots',fam?'transit':'people'];
-  const list=TABS.filter(([k])=>k!=='settings'&&!(fam&&k==='people'));
-  $('#tabs').innerHTML=list.map(([k,ic,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''} ${prim.includes(k)?'':'sec'}"><span class="ic">${ic}</span>${n}</button>`).join('')+`<button data-tab="more" class="more ${prim.includes(S.tab)||S.tab==='settings'?'':'on'}"><span class="ic">☰</span>${(list.find(([k])=>k===S.tab&&!prim.includes(k))||[,,'更多'])[2]}</button>`;
+  const order=navOrder();const prim=order.slice(0,4);
+  $('#tabs').innerHTML=order.map(k=>{const [,ic,n]=tabDef(k);return `<button data-tab="${k}" class="${S.tab===k?'on':''} ${prim.includes(k)?'':'sec'}"><span class="ic">${ic}</span>${n}</button>`}).join('')+`<button data-tab="more" class="more ${prim.includes(S.tab)||S.tab==='settings'?'':'on'}"><span class="ic">☰</span>${prim.includes(S.tab)||S.tab==='settings'?'更多':tabDef(S.tab)[2]}</button>`;
 }
-function moreSheet(){const fam=T().type==='家庭';const prim=['overview','plan','spots',fam?'transit':'people'];
-  sheet(`<h3>全部頁面</h3><div class="tiles">${TABS.filter(([k])=>!(fam&&k==='people')).map(([k,ic,n])=>`<button class="tile ${S.tab===k?'cur':''}" data-go="${k}"><span class="ic">${ic}</span><span class="tn">${n}</span></button>`).join('')}</div>`,s=>{s.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{closeSheet();goTab(b.dataset.go)})})}
+function moreSheet(){const order=[...navOrder(),'settings'];
+  sheet(`<div class="row"><h3 style="margin:0">全部頁面</h3><span class="spacer"></span><button class="btn small" id="navEd">✎ 調整底部列</button></div><div class="tiles" style="margin-top:10px">${order.map(k=>{const [,ic,n]=tabDef(k);return `<button class="tile ${S.tab===k?'cur':''}" data-go="${k}"><span class="ic">${ic}</span><span class="tn">${n}</span></button>`}).join('')}</div>`,s=>{s.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{closeSheet();goTab(b.dataset.go)});$('#navEd',s).onclick=navEditSheet})}
+function navEditSheet(){const order=navOrder();
+  sheet(`<h3>調整底部列</h3><p class="small muted" style="margin-top:0">按住右邊的 ☰ 上下拖。藍線以上的四個會放在手機底部，其餘在「更多」裡。${S.settings.navOrder?'':'目前是依你的使用次數自動排。'}</p>
+  <div id="navList">${order.map(k=>{const [,ic,n]=tabDef(k);return `<div class="navrow" data-k="${k}"><span style="font-size:18px">${ic}</span><span style="flex:1">${n}</span><span class="small muted">${(S.settings.tabUse||{})[k]||0} 次</span><span class="hd">☰</span></div>`}).join('')}</div>
+  <div class="actions" style="margin-top:12px"><button class="btn" id="navAuto">改回依使用次數自動排</button><span class="spacer"></span><button class="btn primary" id="navOk">完成</button></div>`,s=>{
+    const list=$('#navList',s);let drag=null;
+    list.querySelectorAll('.hd').forEach(h=>{h.onpointerdown=e=>{drag=h.closest('.navrow');drag.classList.add('drag');h.setPointerCapture(e.pointerId);e.preventDefault()};
+      h.onpointermove=e=>{if(!drag)return;const el=document.elementFromPoint(e.clientX,e.clientY);const row=el&&el.closest('.navrow');if(!row||row===drag||row.parentNode!==list)return;const r=row.getBoundingClientRect();list.insertBefore(drag,e.clientY<r.top+r.height/2?row:row.nextSibling)};
+      h.onpointerup=h.onpointercancel=()=>{if(drag){drag.classList.remove('drag');drag=null}}});
+    $('#navOk',s).onclick=async()=>{S.settings.navOrder=[...list.querySelectorAll('.navrow')].map(r=>r.dataset.k);await DB.put('meta','settings',S.settings);closeSheet();render()};
+    $('#navAuto',s).onclick=async()=>{S.settings.navOrder=null;S.navAuto={...(S.settings.tabUse||{})};await DB.put('meta','settings',S.settings);closeSheet();render();toast('已改回自動排序')}})}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab==='more'){moreSheet();return}goTab(b.dataset.tab)};
 function renderHeader(){
   const home=S.screen!=='trip';const t=T();
@@ -548,7 +581,7 @@ function aiInline(el,prompt,{heavy=false,max=900,onDone}={}){
   el.innerHTML='<span class="small muted">查詢中…（會上網找最新資料，約 10–30 秒）</span>';
   callClaude([{role:'user',content:prompt}],{heavy,max}).then(a=>{el.innerHTML=md(a);onDone&&onDone(a)}).catch(e=>{el.innerHTML='<span class="small" style="color:#b3261e">'+esc(e.message)+'</span>'})}
 const DEFAULT_CHECK=['護照（效期 6 個月以上）','電子機票、訂房確認','旅遊平安險／海外醫療','信用卡兩張、手機 Apple Pay','網路：eSIM 或漫遊','轉接頭、行動電源（隨身帶，不能托運）','常用藥','當地交通 app','出發前打開行旅，把地圖滑過一遍（離線可看）'];
-function goTab(k){S.tab=k;location.hash='t='+encodeURIComponent(S.cur)+'&'+k;render();window.scrollTo(0,0)}
+function goTab(k){S.tab=k;if(k!=='settings'){const u=S.settings.tabUse=S.settings.tabUse||{};u[k]=(u[k]||0)+1;DB.put('meta','settings',S.settings)}location.hash='t='+encodeURIComponent(S.cur)+'&'+k;render();window.scrollTo(0,0)}
 function tripFlights(t){return live(t.items).filter(i=>i.kind==='flight'&&flightNo(i)).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||'')))}
 function isMisc(x){return x.kind==='雜記'||x.kind==='備查'}
 function viewOverview(v,t){
@@ -647,9 +680,9 @@ function viewChats(v,t){const cs=live(t.chats).sort((a,b)=>b.at.localeCompare(a.
   v.innerHTML=`<div class="row"><h2 style="margin:0">AI 對話</h2><span class="small muted">${cs.length} 段</span><span class="spacer"></span><button class="btn small primary" id="chNew">＋ 新對話</button></div>
   <p class="small muted" style="margin:4px 0 10px">問過的都留在這裡，點進去可以接著問。回答下面的「存起來」會把內容歸到合適的頁面。</p>
   ${cs.length?cs.map(c=>{const lt=partsIn(new Date(c.at).getTime(),t.tz);const n=c.msgs.filter(m=>m.role==='user').length;const last=[...c.msgs].reverse().find(m=>m.role==='assistant');const sv=c.msgs.filter(m=>m.saved);
-    return `<div class="card" data-hc="${c.id}" style="cursor:pointer"><div class="row"><b style="flex:1;min-width:0">${esc(c.title)}</b><button class="btn small" data-hd="${c.id}">刪除</button></div><div class="small muted">${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}・${n} 個問題</div>${last?`<div class="small" style="margin-top:5px;color:#444;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(last.text.replace(/[*#\n]+/g,' '))}</div>`:''}${sv.length?`<div class="small" style="color:var(--ok);margin-top:4px">✓ 已存到：${esc(sv.map(m=>m.saved.txt).join('；'))}</div>`:''}</div>`}).join(''):'<div class="empty">還沒有對話。按右上角「問 AI」開始。</div>'}`;
+    return `<div class="card" data-hc="${c.id}" style="cursor:pointer"><div class="row"><b style="flex:1;min-width:0">${esc(c.title)}</b><button class="btn small" data-hd="${c.id}">刪除</button></div><div class="small muted">${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}・${n} 個問題</div>${last?`<div class="small" style="margin-top:5px;color:#444;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(last.text.replace(/[*#\n]+/g,' '))}</div>`:''}${sv.length?`<div class="small" style="color:var(--ok);margin-top:4px">✓ ${esc(sv.map(m=>m.saved.txt).join('；'))}</div>`:''}</div>`}).join(''):'<div class="empty">還沒有對話。按右上角「問 AI」開始。</div>'}`;
   $('#chNew').onclick=()=>{S.chat=[];S.chatId=null;S.chatAt=null;openAI()};
-  v.querySelectorAll('[data-hc]').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-hd]'))return;const c=t.chats.find(x=>x.id===el.dataset.hc);S.chatId=c.id;S.chatAt=c.at;S.chat=c.msgs.map(m=>({role:m.role,content:m.text,show:m.show,nimg:m.nimg,saved:m.saved}));openAI()});
+  v.querySelectorAll('[data-hc]').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-hd]'))return;const c=t.chats.find(x=>x.id===el.dataset.hc);S.chatId=c.id;S.chatAt=c.at;S.chat=c.msgs.map(m=>({role:m.role,content:m.text,show:m.show,nimg:m.nimg,saved:m.saved,acts:m.acts,declined:m.declined}));openAI()});
   v.querySelectorAll('[data-hd]').forEach(b=>b.onclick=async e=>{e.stopPropagation();if(!confirm('刪除這段對話？（已經存起來的資料不會刪）'))return;await remove('chats',b.dataset.hd);if(S.chatId===b.dataset.hd){S.chat=[];S.chatId=null;S.chatAt=null}render()})}
 function editCheck(x){const isNew=!x.id;const r={...x};
   sheet(`<h3>${isNew?'新增準備事項':'編輯準備事項'}</h3><label class="f"><span>事項</span><input id="cT" value="${esc(r.text||'')}"></label><label class="f"><span>備註</span><input id="cN" value="${esc(r.note||'')}"></label>
@@ -1025,7 +1058,7 @@ function viewSettings(v,t){
   <p class="small muted">不用登入資料：會打開你手機或電腦上已經登入的那個 AI，問題也會先複製好。</p></div>
   <div class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div class="card small muted">行旅 v1.8・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div class="card small muted">行旅 v1.9・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   $('#updBtn').onclick=checkUpdate;
   $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;S.chatModel=null;await DB.put('meta','settings',S.settings);toast('已儲存')};
   $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
@@ -1074,8 +1107,13 @@ async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,
   if(search)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:3}];
   const go=async b=>{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)});
     const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
+  const textOf=j=>(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('').trim();
   let j;try{j=await go(body)}catch(e){if(body.tools&&e.status===400){delete body.tools;j=await go(body)}else if(e.status===401)throw new Error('API 金鑰不對，請到設定檢查');else throw e}
-  return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('').trim();
+  let out=textOf(j);
+  for(let i=0;i<3&&j.stop_reason==='pause_turn';i++){body.messages=[...body.messages,{role:'assistant',content:j.content}];j=await go(body);out=(out+'\n'+textOf(j)).trim()}
+  if(!out&&body.tools){delete body.tools;body.messages=messages;j=await go(body);out=textOf(j)}
+  if(!out)throw new Error(j.stop_reason==='max_tokens'?'回答太長被截斷了，請把問題拆小一點再問':'AI 這次沒有回覆內容，請再送一次');
+  return out;
 }
 function parseJSONReply(txt){const m=txt.match(/```(?:json)?\s*([\s\S]*?)```/);let s=m?m[1]:txt;const a=s.indexOf('{'),b=s.lastIndexOf('}');if(a<0||b<0)throw new Error('AI 沒有回傳卡片格式');return JSON.parse(s.slice(a,b+1))}
 function tripContext(t,scope){
@@ -1088,48 +1126,111 @@ function tripContext(t,scope){
   return lines.join('\n');
 }
 function getPos(timeout=6000){return new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res(p.coords),()=>res(null),{enableHighAccuracy:true,timeout,maximumAge:60000})})}
-const PHRASES_ASK=['從我現在的位置怎麼去下一個行程？','這附近有什麼可以吃？','幫我翻譯這張照片','下雨了，附近有什麼室內的地方？','我有 2 小時空檔，可以去哪？','這句話用英文或瑞典文怎麼說：','這家店現在還開著嗎？','幫我寫一封會後感謝信給'];
+const PHRASES_ASK=['這附近有什麼可以吃？','怎麼去下一個行程？','翻譯這張照片','幫我加到行前準備：','幫我整理景點清單，重複的合併'];
 S.chat=[];
 function aiPrompt(t,scope,q){return tripContext(t,scope)+'\n\n問題：'+(q||'')}
+/* AI 可以動的資料 */
+const ACT={checklist:{n:'行前準備',c:'checklist',f:'text,note,done',t:x=>x.text},todos:{n:'後續',c:'todos',f:'text,due(YYYY-MM-DD),done',t:x=>x.text},
+  spots:{n:'景點美食',c:'spots',f:'name,kind(景點｜活動｜美食｜購物｜夜間),desc,hours,place,lat,lng,tips,url,ticket',t:x=>x.name},
+  guide:{n:'城市／交通說明',c:'guide',f:'title,body,tab("transport" 或不填)',t:x=>x.title},people:{n:'人物',c:'people',f:'name,org,role,background,topics,asks,contact',t:x=>x.name},
+  orgs:{n:'機構',c:'orgs',f:'name,kind,short,intro,topics,notes,address,url',t:x=>x.name},items:{n:'行程',c:'items',f:'date(YYYY-MM-DD),time(HH:MM),end,kind(flight|transport|pickup|meeting|hotel|city|food|free|other),title,place,detail,lat,lng,url',t:x=>x.title},
+  shopping:{n:'紀念品清單',c:'shopping',f:'name,where,note,done',t:x=>x.name},misc:{n:'雜記',c:'tickets',f:'title,note',t:x=>x.title},diary:{n:'日記',c:'notes',f:'text',t:x=>(x.text||'').slice(0,24)}};
+function actRows(t,k){const a=ACT[k];let rows=live(t[a.c]);if(k==='misc')rows=rows.filter(isMisc);return rows}
+function dataIndex(t){const L=[];
+  for(const k of Object.keys(ACT)){const rows=actRows(t,k);if(!rows.length){L.push(`【${k}｜${ACT[k].n}】（空）`);continue}
+    L.push(`【${k}｜${ACT[k].n}】`);rows.slice(0,80).forEach(x=>{let s=ACT[k].t(x)||'';if(k==='items')s=`${x.date} ${x.time||''} ${x.title}${x.place?'｜'+x.place:''}`;if(k==='checklist'||k==='todos'||k==='shopping')s=(x.done?'[完成] ':'')+s;if(k==='spots')s=`${x.kind||''} ${s}`;if(k==='guide')s=`${x.tab==='transport'?'交通':'城市'} ${s}`;if(k==='people')s+=x.org?`（${x.org}）`:'';L.push(`- ${x.id}｜${s}`)})}
+  return L.join('\n')}
+function actSys(t){const nowL=partsIn(Date.now(),t.tz);const h=live(t.items).find(i=>i.kind==='hotel');
+  return `${SYS}
+
+使用者這趟行程：${t.title}（${t.city||''}，${t.start}～${t.end}，${t.type||'公務'}）。現在當地時間 ${nowL.date} ${nowL.time}。${h?'住宿：'+h.title+(h.place?'，'+h.place:'')+'。':''}
+
+你除了回答問題，也能幫使用者整理這個行程 app 裡的資料：新增、修改、刪除、合併重複。使用者說「提醒我帶…」「幫我加…」「把…刪掉」「整理一下…」這類話，就是要你動資料，不是要你解釋。
+做法：先用一兩句話說你打算怎麼做（刪除或合併要講清楚是哪幾筆），然後在回覆「最後」附上一個 \`\`\`actions 區塊，內容是 JSON 陣列。app 會把變更列給使用者確認，按下「套用」才會真的改，所以不要說「已經加好了」，要說「要幫你加這些，確認後按套用」。
+格式：
+\`\`\`actions
+[{"op":"add","coll":"checklist","data":{"text":"茶葉"}},
+ {"op":"update","coll":"spots","id":"既有的 id","data":{"hours":"10:00–18:00"}},
+ {"op":"delete","coll":"todos","id":"既有的 id"}]
+\`\`\`
+coll 與欄位：
+${Object.entries(ACT).map(([k,a])=>`- ${k}（${a.n}）：${a.f}`).join('\n')}
+規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；只是單純問問題就不要附 actions。
+
+目前的資料（id｜內容）：
+${dataIndex(t)}`}
+function parseActs(txt){const m=txt.match(/```actions\s*([\s\S]*?)```/);if(!m)return {text:txt.trim(),acts:null};let acts=null;try{const a=JSON.parse(m[1].trim());if(Array.isArray(a))acts=a.filter(x=>x&&ACT[x.coll]&&['add','update','delete'].includes(x.op))}catch(e){}
+  return {text:txt.replace(m[0],'').trim()||'要做這些變更：',acts:acts&&acts.length?acts:null}}
+function actLabel(t,a){const A=ACT[a.coll];const ex=a.id&&(t[A.c]||[]).find(x=>x.id===a.id);const nm=a.op==='add'?A.t(a.data||{}):ex?A.t(ex):'（找不到這筆）';
+  const ch=a.op==='update'&&a.data?'　→ '+Object.entries(a.data).map(([k,v])=>`${k}：${String(v).slice(0,30)}`).join('、'):'';
+  return `<div class="actrow ${a.op}"><span>${a.op==='add'?'＋':a.op==='delete'?'🗑':'✎'}</span><span class="tag">${A.n}</span><span>${esc(nm||'')}${esc(ch)}</span></div>`}
+async function applyActions(t,acts){const undo=[];const today=todayIn(t.tz);
+  for(const a of acts){const A=ACT[a.coll];if(!A)continue;const coll=A.c;
+    if(a.op==='add'){const r={...(a.data||{}),id:uid()};
+      if(a.coll==='checklist'||a.coll==='todos'||a.coll==='shopping')r.done=!!r.done;
+      if(a.coll==='misc')Object.assign(r,{kind:'雜記',date:today,at:nowISO(),photos:[]});
+      if(a.coll==='diary')Object.assign(r,{at:nowISO(),date:today,photos:[]});
+      if(a.coll==='guide'&&r.tab!=='transport')delete r.tab;
+      if(a.coll==='items'&&!/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))continue;
+      if(!A.t(r))continue;await upsert(coll,r);undo.push([coll,r.id,null])}
+    else{const ex=(t[coll]||[]).find(x=>x.id===a.id&&!x.deleted);if(!ex)continue;const prev=JSON.parse(JSON.stringify(ex));
+      if(a.op==='delete')await remove(coll,ex.id);else await upsert(coll,{...ex,...(a.data||{}),id:ex.id});undo.push([coll,ex.id,prev])}}
+  return undo}
+async function undoActions(list){for(const [c,id,prev] of [...list].reverse()){if(prev)await upsert(c,{...prev});else await remove(c,id)}}
 function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟行程');return}
   if(typeof prefill!=='string')prefill='';
   if(!hasKey())return legacyAI(prefill);
-  let imgs=[...preImgs];let scope='day';let withPos=true;
+  let atts=(preImgs||[]).map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}}));
   S.chatModel=S.chatModel||S.settings.model||'claude-haiku-5-5';
-  sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><button class="btn small" id="cHist">🕘 對話紀錄</button><select id="cM" class="inp" style="font-size:13px;padding:4px 6px">${MODELS.map(([k,n])=>`<option value="${k}" ${S.chatModel===k?'selected':''}>${n}</option>`).join('')}</select></div>
+  sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><button class="linkbtn" id="cNew">新對話</button><button class="linkbtn" id="cHist">紀錄</button><select id="cM" class="inp" style="font-size:12px;padding:3px 4px">${MODELS.map(([k,n])=>`<option value="${k}" ${S.chatModel===k?'selected':''}>${n.replace(/（.*）/,'')}</option>`).join('')}</select><button class="linkbtn" id="cX" style="font-size:18px;color:var(--muted)">✕</button></div>
   <div class="chatlog" id="cLog"></div>
-  <div class="chips" id="cChips">${PHRASES_ASK.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
-  <label class="f" style="margin-bottom:6px"><textarea id="cQ" style="min-height:70px" placeholder="想問什麼？">${esc(prefill)}</textarea></label>
-  <div class="row small"><button class="btn small" id="cCam">📷 拍照</button><button class="btn small" id="cPick">🖼 照片</button><span id="cImgs" class="muted"></span><span class="spacer"></span>
-  <label><input type="checkbox" id="cPos" checked> 附我的位置</label></div>
-  <div class="seg" id="cScope" style="margin-top:8px"><button data-v="day" class="on">附這一天</button><button data-v="all">附整趟</button><button data-v="none">不附行程</button></div>
-  <div class="actions"><button class="btn small" id="cNew">新對話</button><span class="spacer"></span><button class="btn" id="cX">關閉</button><button class="btn primary" id="cGo">送出</button></div>`,s=>{
+  <div class="chips mini" id="cChips">${PHRASES_ASK.map(p=>`<button class="chip mini">${esc(p)}</button>`).join('')}</div>
+  <div class="cbar"><button class="btn" id="cFile" title="附檔案或照片">📎</button><button class="btn" id="cCam" title="拍照">📷</button><textarea id="cQ" rows="2" placeholder="問問題，或交代事情">${esc(prefill)}</textarea><button class="btn primary" id="cGo">送出</button></div>
+  <div class="row small muted" style="margin-top:6px"><label><input type="checkbox" id="cPos"> 附我的位置</label><span id="cImgs"></span></div>`,s=>{
+    s.classList.add('chat');
     const log=$('#cLog',s);
-    const draw=()=>{log.innerHTML=S.chat.map((m,i)=>m.role==='user'?`<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 張照片）</span>`:''}</div>`:`<div class="ca">${md(m.content)}<div class="links">${m.saved?`<span class="small" style="color:var(--ok)">✓ 已存到：${esc(m.saved.txt)}</span><button data-undo="${i}">復原</button>`:`<button data-autosave="${i}">📥 存起來</button><button data-savenote="${i}">存到日記</button>`}</div></div>`).join('');log.scrollTop=log.scrollHeight;
-      log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.savenote];const q=S.chat[+b.dataset.savenote-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(t.tz),text:`問：${q?q.show:''}\n\n${m.content}`,photos:[]});toast('已存到日記')});
-      log.querySelectorAll('[data-autosave]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.autosave;const m=S.chat[i],q=S.chat[i-1];b.disabled=true;b.textContent='AI 整理中…';
-        try{m.saved=await autoFile(t,q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存起來'}});
-      log.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.undo];for(const [c,id] of m.saved.ids)await remove(c,id);m.saved=null;await persistChat();draw();render();toast('已復原')})};
-    draw();if(imgs.length)$('#cImgs',s).textContent=`已附 ${imgs.length} 張`;
+    const draw=()=>{log.innerHTML=S.chat.length?S.chat.map((m,i)=>{if(m.role==='user')return `<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 個檔案）</span>`:''}</div>`;
+        const {text}=parseActs(typeof m.content==='string'?m.content:'');
+        let foot='';
+        if(m.saved)foot=`<span class="small" style="color:var(--ok)">✓ ${esc(m.saved.txt)}</span>${m.saved.undo?`<button data-undo="${i}">復原</button>`:''}`;
+        else if(m.acts&&!m.declined)foot=`<button class="go" data-apply="${i}">✓ 套用 ${m.acts.length} 項變更</button><button data-decline="${i}">不要</button>`;
+        else foot=`<button data-autosave="${i}">📥 存檔</button><button data-savenote="${i}">存到日記</button>`;
+        return `<div class="ca">${md(text)}${m.acts&&!m.saved&&!m.declined?`<div class="actbox">${m.acts.map(a=>actLabel(t,a)).join('')}</div>`:''}<div class="links">${foot}</div></div>`}).join(''):'<div class="chatempty">可以問問題，也可以直接交代事情。<br>例如：「提醒我帶茶葉、泡麵」「把 Liseberg 從景點刪掉」「12/11 晚上加一個晚餐」。<br>要改資料時會先列給你看，按「套用」才會動，也可以復原。</div>';
+      log.scrollTop=log.scrollHeight;
+      log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.savenote;const m=S.chat[i],q=S.chat[i-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(t.tz),text:`問：${q?q.show:''}\n\n${parseActs(m.content).text}`,photos:[]});m.saved={txt:'已存到日記'};await persistChat();draw()});
+      log.querySelectorAll('[data-autosave]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.autosave;const m=S.chat[i],q=S.chat[i-1];b.disabled=true;b.textContent='AI 分類中…';
+        try{m.saved=await autoFile(t,q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存檔'}});
+      log.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.apply];b.disabled=true;const undo=await applyActions(t,m.acts);
+        m.saved=undo.length?{txt:`已套用 ${undo.length} 項變更`,undo}:{txt:'沒有可以套用的變更（資料可能已經改過）'};await persistChat();draw();render()});
+      log.querySelectorAll('[data-decline]').forEach(b=>b.onclick=async()=>{S.chat[+b.dataset.decline].declined=true;await persistChat();draw()});
+      log.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.undo];await undoActions(m.saved.undo);m.saved=null;await persistChat();draw();render();toast('已復原')})};
+    draw();
+    const showAtt=()=>{$('#cImgs',s).textContent=atts.length?`・已附 ${atts.length} 個檔案`:''};showAtt();
     $('#cM',s).onchange=()=>{S.chatModel=$('#cM',s).value};
     $('#cChips',s).onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const q=$('#cQ',s);q.value=b.textContent;q.focus()};
-    $('#cScope',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;scope=b.dataset.v;s.querySelectorAll('#cScope button').forEach(x=>x.classList.toggle('on',x===b))};
-    const onFiles=async files=>{for(const f of files){const blob=await resizeImage(f,1200,.8);imgs.push(await blobToB64(blob))}$('#cImgs',s).textContent=imgs.length?`已附 ${imgs.length} 張`:''};
+    const onFiles=async files=>{for(const f of files){try{
+        if(f.type.startsWith('image/')||/\.(heic|heif)$/i.test(f.name)){const blob=await resizeImage(f,1400,.82);atts.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await blobToB64(blob)}})}
+        else if(f.type==='application/pdf'){if(f.size>8e6){toast('PDF 太大（上限 8 MB）');continue}atts.push({type:'document',source:{type:'base64',media_type:'application/pdf',data:await blobToB64(f)}})}
+        else{const tx=(await f.text()).slice(0,30000);atts.push({type:'text',text:`【檔案 ${f.name}】\n${tx}`})}
+      }catch(e){toast('讀不了 '+f.name)}}showAtt()};
     $('#cCam',s).onclick=()=>{const i=$('#camIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
-    $('#cPick',s).onclick=()=>{const i=$('#fileIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
+    $('#cFile',s).onclick=()=>{const i=$('#anyIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
     $('#cX',s).onclick=closeSheet;
     $('#cNew',s).onclick=()=>{S.chat=[];S.chatId=null;S.chatAt=null;draw()};
     $('#cHist',s).onclick=chatHistory;
-    $('#cGo',s).onclick=async()=>{const q=$('#cQ',s).value.trim();if(!q&&!imgs.length)return;
-      const btn=$('#cGo',s);btn.disabled=true;btn.textContent='思考中…';
-      try{let ctx='';if(!S.chat.length)ctx=tripContext(t,scope)+'\n\n';
-        if($('#cPos',s).checked){const c=await getPos();if(c)ctx+=`我目前的位置大約在緯度 ${c.latitude.toFixed(5)}、經度 ${c.longitude.toFixed(5)}。\n`}
-        const content=[...imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})),{type:'text',text:ctx+q}];
-        S.chat.push({role:'user',content,show:q,nimg:imgs.length});draw();
-        const ans=await callClaude(S.chat.map(m=>({role:m.role,content:m.content})),{model:S.chatModel});
-        S.chat.push({role:'assistant',content:ans});await persistChat();$('#cQ',s).value='';imgs=[];$('#cImgs',s).textContent='';draw();
-      }catch(e){S.chat.pop();draw();toast(e.message,4000)}
+    const send=async()=>{const q=$('#cQ',s).value.trim();if(!q&&!atts.length)return;
+      const btn=$('#cGo',s);if(btn.disabled)return;btn.disabled=true;btn.textContent='…';
+      try{let ctx='';
+        if($('#cPos',s).checked||/附近|這裡|我現在|我這|怎麼去|怎麼回|多遠/.test(q)){const c=await getPos();if(c)ctx=`（我目前的位置：緯度 ${c.latitude.toFixed(5)}、經度 ${c.longitude.toFixed(5)}）\n`}
+        const content=[...atts,{type:'text',text:ctx+(q||'請看附件')}];
+        S.chat.push({role:'user',content,show:q||'（附件）',nimg:atts.length});$('#cQ',s).value='';const sent=atts;atts=[];showAtt();draw();
+        log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;
+        let ans;try{ans=await callClaude(S.chat.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:2500})}catch(e){S.chat.pop();atts=sent;showAtt();$('#cQ',s).value=q;throw e}
+        const p=parseActs(ans);S.chat.push({role:'assistant',content:ans,acts:p.acts||undefined});await persistChat();draw();
+      }catch(e){draw();toast(e.message,4500)}
       finally{btn.disabled=false;btn.textContent='送出'}};
+    $('#cGo',s).onclick=send;
+    $('#cQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&window.innerWidth>700){e.preventDefault();send()}};
   })}
 function legacyAI(prefill=''){const t=T();
   sheet(`<h3>問 AI</h3><p class="small muted" style="margin-top:0">還沒設定 Claude API 金鑰，所以會把行程資料和問題一起複製，打開 ${AI_NAME[S.settings.ai||'claude']} 後貼上。到「設定」填入金鑰後，就能直接在 app 裡問。</p>
@@ -1146,13 +1247,13 @@ function legacyAI(prefill=''){const t=T();
 async function persistChat(){if(!S.chat.length||!T())return;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}
   const txt=m=>typeof m.content==='string'?m.content:m.content.filter(c=>c.type==='text').map(c=>c.text).join('');
   const f=S.chat.find(m=>m.role==='user');
-  await upsert('chats',{id:S.chatId,at:S.chatAt,title:((f&&f.show)||'（照片）').slice(0,40),msgs:S.chat.map(m=>({role:m.role,text:txt(m),show:m.show,nimg:m.nimg||undefined,saved:m.saved||undefined}))})}
+  await upsert('chats',{id:S.chatId,at:S.chatAt,title:((f&&f.show)||'（照片）').slice(0,40),msgs:S.chat.map(m=>({role:m.role,text:txt(m),show:m.show,nimg:m.nimg||undefined,saved:m.saved||undefined,acts:m.acts||undefined,declined:m.declined||undefined}))})}
 function chatHistory(){const t=T();const cs=live(t.chats).sort((a,b)=>b.at.localeCompare(a.at));
   sheet(`<div class="row"><h3 style="margin:0">AI 對話紀錄</h3><span class="spacer"></span><button class="btn small" id="hBack">‹ 回對話</button></div>
   <div style="margin-top:10px">${cs.length?cs.map(c=>{const lt=partsIn(new Date(c.at).getTime(),t.tz);const n=c.msgs.filter(m=>m.role==='user').length;const sv=c.msgs.filter(m=>m.saved).length;
     return `<div class="near" data-hc="${c.id}" style="cursor:pointer"><div class="grow"><div class="nm">${esc(c.title)}</div><div class="small muted">${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}・${n} 個問題${sv?'・已存 '+sv+' 則':''}</div></div><button class="btn small" data-hd="${c.id}">刪除</button></div>`}).join(''):'<div class="empty">還沒有對話。</div>'}</div>`,s=>{
   $('#hBack',s).onclick=()=>openAI();
-  s.querySelectorAll('[data-hc]').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-hd]'))return;const c=t.chats.find(x=>x.id===el.dataset.hc);S.chatId=c.id;S.chatAt=c.at;S.chat=c.msgs.map(m=>({role:m.role,content:m.text,show:m.show,nimg:m.nimg,saved:m.saved}));openAI()});
+  s.querySelectorAll('[data-hc]').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-hd]'))return;const c=t.chats.find(x=>x.id===el.dataset.hc);S.chatId=c.id;S.chatAt=c.at;S.chat=c.msgs.map(m=>({role:m.role,content:m.text,show:m.show,nimg:m.nimg,saved:m.saved,acts:m.acts,declined:m.declined}));openAI()});
   s.querySelectorAll('[data-hd]').forEach(b=>b.onclick=async e=>{e.stopPropagation();if(!confirm('刪除這段對話？（已經存起來的資料不會刪）'))return;await remove('chats',b.dataset.hd);if(S.chatId===b.dataset.hd){S.chat=[];S.chatId=null;S.chatAt=null}chatHistory()})})}
 const FILE_NAME={spots:'景點美食',transport:'交通',city:'城市資訊',people:'人物',orgs:'機構',todos:'後續',checklist:'行前準備',items:'行程',notes:'日記'};
 async function autoFile(t,q,a){
@@ -1173,7 +1274,7 @@ async function autoFile(t,q,a){
 {"spots":[{"name":"","kind":"景點｜活動｜美食｜購物｜夜間","desc":"","hours":"","place":"","lat":0,"lng":0,"tips":"","url":"","ticket":""}],"guide":[{"title":"","body":"","tab":"transport 或空字串"}],"people":[{"name":"","org":"","role":"","background":"","topics":""}],"orgs":[{"name":"","kind":"機構｜醫院｜學校｜學會｜公司｜政府單位｜其他","intro":"","address":"","url":"","topics":""}],"todos":[{"text":"","due":"YYYY-MM-DD"}],"checklist":[{"text":"","note":""}],"items":[{"date":"YYYY-MM-DD","time":"HH:MM","kind":"city|food|meeting|transport|other","title":"","place":"","detail":""}],"notes":[{"text":""}]}
 
 【我問】${q}
-【回答】${a}`}],{search:false,max:3000});
+【回答】${parseActs(a).text}`}],{search:false,max:3000});
   const j=parseJSONReply(txt);const ids=[];const cnt={};
   const add=async(coll,rec,label)=>{rec.id=uid();await upsert(coll,rec);ids.push([coll,rec.id]);cnt[label]=(cnt[label]||0)+1};
   for(const r of j.spots||[])if(r.name){if(!r.lat)delete r.lat,delete r.lng;await add('spots',r,'spots')}
@@ -1185,7 +1286,7 @@ async function autoFile(t,q,a){
   for(const r of j.items||[])if(r.title&&/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))await add('items',{...r,kind:KIND[r.kind]?r.kind:'other'},'items');
   for(const r of j.notes||[])if(r.text)await add('notes',{text:r.text,at:nowISO(),date:todayIn(t.tz),photos:[]},'notes');
   if(!ids.length)throw new Error('AI 覺得這段沒有需要留的內容；要留的話按「存到日記」');
-  return {txt:Object.entries(cnt).map(([k,n])=>`${FILE_NAME[k]} ${n} 筆`).join('、'),ids}}
+  return {txt:'已存到：'+Object.entries(cnt).map(([k,n])=>`${FILE_NAME[k]} ${n} 筆`).join('、'),undo:ids.map(([c,i])=>[c,i,null])}}
 
 /* ----- 景點美食 ----- */
 const SPOT_KIND={'景點':'city','活動':'city','美食':'food','購物':'city','夜間':'city'};
@@ -1427,6 +1528,7 @@ $('#fab').onclick=()=>{if(S.tab==='people')editPerson({});else noteSheet({})};
 (async function boot(){
   await DB.open();
   const st=await DB.get('meta','settings');if(st)Object.assign(S.settings,st);
+  S.navAuto={...(S.settings.tabUse||{})};
   if(!S.settings.modelVer){S.settings.model='claude-haiku-5-5';S.settings.modelPlan='claude-sonnet-5-5';S.settings.modelVer=2;await DB.put('meta','settings',S.settings)}
   S.dirty=(await DB.get('meta','dirty'))||{};
   const ls=await DB.get('meta','lastSync');if(ls)S.lastSync=new Date(ls);
