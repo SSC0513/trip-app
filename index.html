@@ -201,7 +201,7 @@ const DB={db:null,
 };
 
 /* ===================== 狀態 ===================== */
-const S={trips:{},cur:null,tab:'plan',day:null,settings:{owner:'',repo:'trip-data',token:'',branch:'main'},dirty:{},syncing:false,lastSync:null,peopleOpen:{},noteFilter:'all'};
+const S={trips:{},cur:null,tab:'plan',day:null,settings:{owner:'SSC0513',repo:'trip-data',token:'',branch:'main'},dirty:{},syncing:false,lastSync:null,peopleOpen:{},noteFilter:'all'};
 const COLL=['items','guide','shopping','people','notes','todos'];
 function T(){return S.trips[S.cur]}
 function live(arr){return (arr||[]).filter(x=>!x.deleted)}
