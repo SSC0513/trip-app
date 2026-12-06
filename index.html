@@ -1175,7 +1175,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.20・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.21・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1289,7 +1289,7 @@ function actSys(t){const nowL=partsIn(Date.now(),t.tz);const h=live(t.items).fin
 actions 的例子：{"op":"add","coll":"checklist","data":{"text":"茶葉","cat":"吃的"}}、{"op":"update","coll":"spots","id":"既有的 id","data":{"hours":"10:00–18:00"}}、{"op":"delete","coll":"todos","id":"既有的 id"}
 coll 與欄位：
 ${Object.entries(ACT).map(([k,a])=>`- ${k}（${a.n}）：${a.f}`).join('\n')}
-規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增（新增前先對照下面的清單，意思相同或已被涵蓋的就不要加）；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；只是單純問問題就不要呼叫工具。
+規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增（新增前先對照下面的清單，意思相同或已被涵蓋的就不要加）；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；要補充或更正某一筆既有的行程、景點餐廳、機構、人物（官網、地址、電話、時間、說明），就 update 那一筆的對應欄位（官網放 url），不要另外新增到 guide；guide 只放整個城市或交通的通則說明；只是單純問問題就不要呼叫工具。
 
 目前的資料（id｜內容）：
 ${dataIndex(t)}`}
@@ -1671,23 +1671,25 @@ function aiAssistBar(s){
   if(!s||s.classList.contains('jsheet')||s.classList.contains('chat')||s.querySelector('#gIn,#navList'))return;
   const fields=()=>[...s.querySelectorAll('label.f')].map(l=>{const c=l.querySelector('input:not([type=password]):not([type=checkbox]):not([type=file]),select,textarea');const sp=l.querySelector('span');return c&&c.id?{c,id:c.id,name:sp?sp.textContent:c.id}:null}).filter(Boolean);
   if(fields().length<2)return;const h=s.querySelector('h3');if(!h)return;
-  h.insertAdjacentHTML('afterend',`<div class="small muted" style="margin:-4px 2px 4px">不想自己打字就交給 AI：它會查資料、把下面的欄位填好，你看過再按儲存。</div><div class="aibar"><span>🤖</span><input id="abQ" placeholder="告訴 AI 要查什麼、補什麼（可附照片或檔案）" enterkeyhint="go"><button class="btn" id="abFile" title="附檔案或照片">📎</button><button class="btn" id="abCam" title="拍照">📷</button><button class="btn primary" id="abGo">交給 AI</button></div><div class="small muted" id="abMsg" style="margin:0 2px 10px"></div>`);
+  h.insertAdjacentHTML('afterend',`<div class="small muted" style="margin:-4px 2px 4px">不想自己打字就交給 AI：它會查資料、把下面的欄位填好，你看過再按儲存。</div><div class="aibar"><span>🤖</span><input id="abQ" placeholder="告訴 AI 要查什麼、補什麼（可附照片或檔案）" enterkeyhint="go"><button class="btn" id="abFile" title="附檔案或照片">📎</button><button class="btn" id="abCam" title="拍照">📷</button><button class="btn primary" id="abGo">交給 AI</button></div><div class="row small" style="margin:0 2px 4px;gap:8px"><button class="btn small" id="abFill">✨ 上網補強這一筆</button><span class="spacer"></span><span class="muted">模型</span><select id="abM" style="width:auto;padding:4px 6px;font-size:13px">${MODELS.map(([k,n])=>`<option value="${k}" ${(S.settings.modelAssist||'claude-sonnet-5-5')===k?'selected':''}>${n.split('（')[0]}</option>`).join('')}</select></div><div class="small muted" id="abMsg" style="margin:0 2px 10px"></div>`);
+  $('#abM',s).onchange=async e=>{S.settings.modelAssist=e.target.value;await DB.put('meta','settings',S.settings)};const hist=[];
   let atts=[];const msg=$('#abMsg',s);const say=x=>msg.textContent=x;
   const add=async files=>{for(const f of files){try{atts.push(await fileToBlock(f))}catch(e){toast(e.message||('讀不了 '+f.name))}}say(atts.length?`已附 ${atts.length} 個檔案，按「交給 AI」`:'')};
   $('#abFile',s).onclick=()=>{const i=$('#anyIn');i.value='';i.onchange=()=>add([...i.files]);i.click()};
   $('#abCam',s).onclick=()=>{const i=$('#camIn');i.value='';i.onchange=()=>add([...i.files]);i.click()};
-  const run=async()=>{if(!hasKey()){toast('要先在全域設定填 Claude API 金鑰');return}const q=$('#abQ',s).value.trim();const F=fields();
+  const run=async(enrich)=>{if(!hasKey()){toast('要先在全域設定填 Claude API 金鑰');return}const F=fields();const q=enrich===true?'上網查證這一筆，把空白的欄位補齊：官網網址、完整地址、經緯度、電話、營業或開放時間、實用提醒。已經填好而且正確的不要動；說明欄可以補充實用資訊，但要保留原有內容。':$('#abQ',s).value.trim();
     if(!q&&!atts.length&&!F.some(f=>f.c.value.trim())){toast('先說要查什麼，或附一張照片');return}
-    const b=$('#abGo',s);b.disabled=true;b.textContent='…';say('AI 處理中，需要時會上網查（約 10–30 秒）');
-    try{const t=T();const desc=F.map(f=>`- ${f.id}｜${f.name}｜${f.c.value?f.c.value.slice(0,300):'（空）'}${f.c.tagName==='SELECT'?'｜可選：'+[...f.c.options].map(o=>o.textContent).join('、'):''}`).join('\n');
-      const txt=await callClaude([{role:'user',content:[...atts,{type:'text',text:`${t?tripContext(t,'none')+'\n\n':''}我正在行程 app 的「${h.textContent}」視窗，請幫我填表單欄位。\n我的要求：${q||'依附件和已經填的內容，把能填的欄位補齊'}\n\n需要時上網查證（地址、營業時間、官網、座標、人物或機構背景）。查不到或不確定的欄位不要填，不要編造。內容用繁體中文、平實簡短。\n\n欄位（id｜名稱｜目前的值｜可選項）：\n${desc}\n\n只回覆 JSON：{"fields":{"欄位id":"新的值"},"note":"一句話說明填了什麼、哪些查不到"}\n日期用 YYYY-MM-DD，時間用 24 小時制 HH:MM，選單只能用可選項裡的字，經緯度用小數。不需要改的欄位不要列。`}]}],{max:1800});
+    const b=$('#abGo',s),b2=$('#abFill',s);b.disabled=b2.disabled=true;b.textContent='…';say('AI 處理中，需要時會上網查（約 10–40 秒）');
+    try{const t=T();const desc=F.map(f=>`- ${f.id}｜${f.name}｜${f.c.tagName==='SELECT'?((f.c.selectedOptions[0]||{}).textContent||'（空）'):(f.c.value?f.c.value.slice(0,600):'（空）')}${f.c.tagName==='SELECT'?'｜可選：'+[...f.c.options].map(o=>o.textContent).join('、'):''}`).join('\n');
+      const txt=await callClaude([{role:'user',content:[...atts,{type:'text',text:`${t?tripContext(t,'none')+'\n\n':''}我正在行程 app 的「${h.textContent}」視窗，請幫我填表單欄位。\n${hist.length?'先前在這個視窗的對話（我說的話可能是在抱怨上一次沒做到，請照我的意思補做）：\n'+hist.map(x=>'我：'+x.q+'\n你：'+x.a).join('\n')+'\n\n':''}我這次的要求：${q||'依附件和已經填的內容，把能填的欄位補齊'}\n\n需要時上網查證（地址、營業時間、官網、座標、人物或機構背景）。我提到某個欄位「沒有更新」「是空的」，意思是要你把它查出來填上。名稱含「網址」的欄位如果是空的，而這是飯店、景點、餐廳、機構、活動這類有官網的對象，請查出官方網站填上完整的 https:// 網址。查不到或不確定的欄位不要填，不要編造。內容用繁體中文、平實簡短。\n\n欄位（id｜名稱｜目前的值｜可選項）：\n${desc}\n\n只回覆 JSON：{"fields":{"欄位id":"新的值"},"note":"一句話說明填了什麼、哪些查不到"}\n日期用 YYYY-MM-DD，時間用 24 小時制 HH:MM，選單只能用可選項裡的字，經緯度用小數。已經有值而且不需要改的欄位不要列；空的欄位能查到就要填。`}]}],{max:2500,model:$('#abM',s).value});
       const j=parseJSONReply(txt);let n=0;
       for(const [id,val] of Object.entries(j.fields||{})){const f=F.find(x=>x.id===id);if(!f||val==null)continue;const v=String(val);
         if(f.c.tagName==='SELECT'){const o=[...f.c.options].find(o=>o.value===v||o.textContent===v);if(!o)continue;f.c.value=o.value}else f.c.value=v;
         f.c.dispatchEvent(new Event('change',{bubbles:true}));f.c.classList.add('aifilled');n++}
+      hist.push({q:q.slice(0,200),a:(j.note||'').slice(0,300)+'（填了：'+(Object.keys(j.fields||{}).join('、')||'無')+'）'});if(hist.length>4)hist.shift();if(enrich!==true)$('#abQ',s).value='';
       say(n?`填了 ${n} 欄（黃底），看過沒問題再按儲存。${j.note||''}`:(j.note||'沒有可以填的內容。'));atts=[]}
-    catch(e){say('');toast(e.message,4500)}finally{b.disabled=false;b.textContent='交給 AI'}};
-  $('#abGo',s).onclick=run;$('#abQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run()}}}
+    catch(e){say('');toast(e.message,4500)}finally{b.disabled=b2.disabled=false;b.textContent='交給 AI'}};
+  $('#abGo',s).onclick=()=>run();$('#abFill',s).onclick=()=>run(true);$('#abQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run()}}}
 function closeSheet(){if(sheetEl){sheetEl.remove();sheetEl=null}}
 $('#fab').onclick=()=>{if(S.tab==='people')editPerson({});else noteSheet({})};
 
