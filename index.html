@@ -164,7 +164,7 @@ code{background:#eef0f3;border-radius:5px;padding:1px 5px;font-size:13px}
 .leg.pending{color:#b4541a}
 .leg-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 11px;margin:0 0 8px}
 .seg.small button{padding:4px 8px;font-size:12px}
-nav.tabs button{font-size:11px}
+nav.tabs button{font-size:10.5px;white-space:nowrap;letter-spacing:-.2px}
 @media(min-width:900px){nav.tabs button{font-size:15px}}
 .leaflet-popup-content{font:14px/1.45 -apple-system,"PingFang TC",sans-serif;margin:10px 12px}
 /* v1.5 地圖元件 */
@@ -433,7 +433,7 @@ function md(src){
 function mapLink(q){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q)}
 
 /* ===================== 分頁 ===================== */
-const TABS=[['overview','🧭','總覽'],['plan','🗓','行程'],['spots','🎡','景點美食'],['transit','🚋','交通'],['people','🤝','拜訪'],['notes','📔','日記'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
+const TABS=[['overview','🧭','總覽'],['plan','🗓','行程'],['spots','🎡','景點美食'],['transit','🚋','交通'],['people','🤝','Networking'],['notes','📔','日記'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
 function renderTabs(){
   const fam=T()&&T().type==='家庭';
   $('#tabs').innerHTML=TABS.filter(([k])=>k!=='settings'&&!(fam&&k==='people')).map(([k,ic,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}"><span class="ic">${ic}</span>${n}</button>`).join('');
@@ -485,6 +485,7 @@ function render(){
   if(S.screen==='home'){viewHome(v);return}
   if(S.screen==='settings'){viewSettings(v,null);return}
   if(S.tab==='guide')S.tab='spots';
+  if(S.tab!=='overview')autoFlightCheck(t);
   if(S.tab==='map')S.tab='plan';
   ({overview:viewOverview,plan:viewPlan,spots:viewSpots,transit:viewTransport,people:viewVisit,notes:viewNotes,todo:viewTodo,settings:viewSettings})[S.tab](v,t);
   hydratePhotos(v);
@@ -510,6 +511,20 @@ async function loadWeather(t,el,force){
 }
 const ICAO={BR:'EVA',CI:'CAL',KL:'KLM',AF:'AFR',CX:'CPA',JL:'JAL',NH:'ANA',SQ:'SIA',TK:'THY',EK:'UAE',LH:'DLH',UA:'UAL',DL:'DAL',AA:'AAL',SK:'SAS',BA:'BAW',QR:'QTR',JX:'SJX',IT:'TTW',OZ:'AAR',KE:'KAL'};
 function flightNo(it){const m=(it.title||'').match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?0*(\d{1,4})\b/);return m?{c:m[1],n:m[2],code:m[1]+m[2],raw:m[0]}:null}
+function fsHTML(t,fid){const x=(t.flightStatus||{})[fid];if(!x)return '';return md(x.text)+`<div class="small muted">${x.auto?'自動':'手動'}查詢：${new Date(x.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>`}
+const FS_BUSY={};
+async function checkFlight(t,f,auto){if(!f||FS_BUSY[f.id])return;const n=flightNo(f);const el=()=>document.getElementById('fs_'+f.id);
+  const prompt=`請上網查航班 ${n.code} 在 ${f.date}（當地時間 ${f.time||''} 起飛）的最新動態：是否準點、延誤多久或取消，出發航廈、登機門，預計起飛與抵達時間。三行以內，用繁體中文，附上查到的時間與來源網站名稱。查不到即時資料就直說查不到，不要猜登機門。`;
+  if(!hasKey()){if(!auto)openAI(prompt);return}
+  FS_BUSY[f.id]=1;if(el())el().innerHTML='<span class="small muted">查詢中…（約 10–30 秒）</span>';
+  try{const a=await callClaude([{role:'user',content:prompt}],{max:600});t.flightStatus=t.flightStatus||{};t.flightStatus[f.id]={text:a,at:nowISO(),auto:!!auto};bumpMeta(t);await saveTrip(t);if(el())el().innerHTML=fsHTML(t,f.id);if(auto)toast(n.code+' 動態已更新')}
+  catch(e){if(el())el().innerHTML=(auto?fsHTML(t,f.id):'')+'<span class="small" style="color:#b3261e">'+esc(e.message)+'</span>'}
+  finally{delete FS_BUSY[f.id]}}
+/* 起飛前 3 小時、1 小時各自動查一次（app 開著或切回來的時候） */
+function autoFlightCheck(t){if(!t||!hasKey()||!navigator.onLine)return;const now=Date.now();
+  live(t.items).filter(i=>i.kind==='flight'&&i.time&&flightNo(i)).forEach(f=>{const dep=itemUTC(t,f);const dt=dep-now;if(dt>3*3600e3||dt<-20*60e3)return;
+    const last=((t.flightStatus||{})[f.id]||{}).at;const lm=last?Date.parse(last):0;
+    if(lm<dep-3*3600e3||(dt<=3600e3&&lm<dep-3600e3))checkFlight(t,f,true)})}
 function aiInline(el,prompt,{heavy=false,max=900,onDone}={}){
   if(!hasKey()){openAI(prompt);return}
   el.innerHTML='<span class="small muted">查詢中…（會上網找最新資料，約 10–30 秒）</span>';
@@ -543,8 +558,8 @@ function viewOverview(v,t){
    ${ck.map(x=>`<label class="chk ${x.done?'done':''}"><input type="checkbox" data-ck="${x.id}" ${x.done?'checked':''}><div class="grow"><div class="ti">${esc(x.text)}</div>${x.note?`<div class="small muted">${esc(x.note)}</div>`:''}</div><button class="btn small" data-cke="${x.id}">…</button></label>`).join('')}</div>
   ${flights.length?`<h2>航班動態</h2><div class="card">${flights.map(f=>{const n=flightNo(f);const l=dateLabel(f.date);const ic=ICAO[n.c];
     return `<div class="chk"><div class="grow"><div class="ti">${esc(n.code)}　<span class="small muted">${l.md}（${l.wd}）${esc(f.time||'')}${f.end?'–'+esc(f.end):''}</span></div><div class="small muted">${esc(f.title.replace(n.raw,'').replace(/\s+/g,' ').trim())}</div>
-     <div class="links"><a href="https://www.flightradar24.com/data/flights/${n.code.toLowerCase()}" target="_blank" rel="noopener">Flightradar24</a>${ic?`<a href="https://www.flightaware.com/live/flight/${ic}${n.n}" target="_blank" rel="noopener">FlightAware</a>`:''}<button data-fs="${f.id}">🤖 查目前狀態</button></div><div class="aiout" id="fs_${f.id}"></div></div></div>`}).join('')}
-   <div class="small muted">起飛前一天起，上面的網站可以看即時動態（延誤、登機門）。航空公司 app 的推播通知最即時。</div></div>`:''}
+     <div class="links"><a href="https://www.flightradar24.com/data/flights/${n.code.toLowerCase()}" target="_blank" rel="noopener">Flightradar24</a>${ic?`<a href="https://www.flightaware.com/live/flight/${ic}${n.n}" target="_blank" rel="noopener">FlightAware</a>`:''}<button data-fs="${f.id}">🤖 查目前狀態</button></div><div class="aiout" id="fs_${f.id}">${fsHTML(t,f.id)}</div></div></div>`}).join('')}
+   <div class="small muted">起飛前 3 小時和 1 小時，只要 app 開著或切回來，就會自動查一次並更新在這裡；也可以隨時手動查。登機門臨時更改以機場看板和航空公司 app 的通知為準。</div></div>`:''}
   <h2>接送</h2>
   <div class="card">${pick.length?pick.map(p=>{const l=dateLabel(p.date);const k=p.pickup||{};return `<div class="chk" data-pk="${p.id}" style="cursor:pointer"><div class="grow"><div class="ti">${l.md}（${l.wd}）${esc(p.time||'')}　${esc(p.title)}</div><div class="small muted">${esc([k.co,k.meet,k.code?'確認碼 '+k.code:''].filter(Boolean).join('・'))}</div>${k.phone?`<div class="links"><a href="tel:${esc(k.phone.replace(/\s/g,''))}">📞 ${esc(k.phone)}</a></div>`:''}</div></div>`}).join(''):'<div class="small muted">沒有接送紀錄。有預約機場接送、包車就記在這裡（公司、電話、集合點、確認碼）。</div>'}
    <div class="links"><button id="pkAdd">＋ 新增接送</button></div></div>
@@ -564,8 +579,8 @@ function viewOverview(v,t){
   v.querySelectorAll('[data-cke]').forEach(b=>b.onclick=e=>{e.preventDefault();editCheck(t.checklist.find(y=>y.id===b.dataset.cke))});
   $('#ckAdd').onclick=()=>editCheck({});
   if($('#ckDef'))$('#ckDef').onclick=async()=>{for(const x of DEFAULT_CHECK)await upsert('checklist',{id:uid(),text:x,done:false});render()};
-  v.querySelectorAll('[data-fs]').forEach(b=>b.onclick=()=>{const f=t.items.find(x=>x.id===b.dataset.fs);const n=flightNo(f);
-    aiInline($('#fs_'+f.id),`請上網查航班 ${n.code} 在 ${f.date}（當地時間 ${f.time||''}）的最新動態：是否準點、延誤、取消，航廈與登機門。三行以內，用繁體中文，附上查到的時間與來源網站名稱。如果離起飛還太久查不到即時資料，就說明一般準點情況與航廈即可。`)});
+  v.querySelectorAll('[data-fs]').forEach(b=>b.onclick=()=>checkFlight(t,t.items.find(x=>x.id===b.dataset.fs)));
+  autoFlightCheck(t);
   $('#alGo').onclick=()=>{const p=tripCenter(t);
     aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。行程中的航班：${flights.map(f=>flightNo(f).code+' '+f.date).join('、')||'無'}。\n請上網查：這段期間（以及今天）當地和轉機機場有沒有罷工、大眾運輸停駛或改道、天候警報、機場延誤或抗議活動。分點列出，每點附日期和來源網站名稱；確定沒查到就直說「沒查到相關消息」。最後一句提醒我出門前看哪個官方網站。用繁體中文、全形標點。`,
       {onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t)}})};
@@ -750,7 +765,7 @@ function editShop(x){const isNew=!x.id;const r={...x};
 const ORG_KIND=['機構','醫院','學校','學會','公司','政府單位','其他'];
 function viewVisit(v,t){v.innerHTML='<div id="orgBox"></div><div id="ppBox" style="margin-top:18px"></div>';
   const os=live(t.orgs);const ps=live(t.people);const ob=$('#orgBox');
-  ob.innerHTML=`<div class="row"><h2 style="margin:0">機構・學會</h2><span class="spacer"></span><button class="btn small" id="addO">＋ 機構</button></div><p class="small muted" style="margin:4px 0 10px">這趟會去的醫院、學校、學會、公司。背景、想了解什麼、參訪後的重點。</p>
+  ob.innerHTML=`<div class="row"><h2 style="margin:0">Networking：機構・學會</h2><span class="spacer"></span><button class="btn small" id="addO">＋ 機構</button></div><p class="small muted" style="margin:4px 0 10px">這趟會去的醫院、學校、學會、公司。背景、想了解什麼、參訪後的重點。</p>
   ${os.length?os.map(o=>{const open=S.peopleOpen['o'+o.id];const mem=ps.filter(p=>p.org&&(p.org.includes(o.name)||o.name.includes(p.org)||(o.short&&p.org.includes(o.short))));
     return `<div class="card person"><div class="row" data-oopen="${o.id}" style="cursor:pointer"><div style="flex:1;min-width:0"><div class="pn"><span class="tag">${esc(o.kind||'機構')}</span>${esc(o.name)}</div><div class="po">${esc(o.short||'')}${mem.length?(o.short?'・':'')+mem.length+' 位相關人物':''}</div></div><span>${open?'▴':'▾'}</span></div>
     ${open?`<dl class="kv">${o.intro?`<dt>簡介</dt><dd>${esc(o.intro)}</dd>`:''}${o.topics?`<dt>這次想了解／想談</dt><dd>${esc(o.topics)}</dd>`:''}${o.notes?`<dt>參訪重點</dt><dd>${esc(o.notes)}</dd>`:''}${o.address?`<dt>地址</dt><dd>${esc(o.address)}</dd>`:''}${mem.length?`<dt>相關人物</dt><dd>${mem.map(p=>esc(p.name+(p.role?'（'+p.role+'）':''))).join('、')}</dd>`:''}</dl>
@@ -944,7 +959,7 @@ function viewSettings(v,t){
   <p class="small muted">不用登入資料：會打開你手機或電腦上已經登入的那個 AI，問題也會先複製好。</p></div>
   <div class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div class="card small muted">行旅 v1.6・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div class="card small muted">行旅 v1.6.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   $('#updBtn').onclick=checkUpdate;
   $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;S.chatModel=null;await DB.put('meta','settings',S.settings);toast('已儲存')};
   $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
@@ -1359,7 +1374,7 @@ $('#fab').onclick=()=>{if(S.tab==='people')editPerson({});else noteSheet({})};
   }
   window.addEventListener('online',()=>{updateBadge();syncAll(false)});
   window.addEventListener('offline',updateBadge);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(S.tab==='plan')render();syncAll(false)}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(S.tab==='plan')render();if(S.screen==='trip')autoFlightCheck(T());syncAll(false)}});
   syncAll(false);
 })();
 </script>
