@@ -1008,7 +1008,7 @@ function viewNotes(v,t){
   v.innerHTML=`<div class="row"><h2 style="margin:0">日記</h2><span class="small muted">${ns.length} 篇</span><span class="spacer"></span><div class="seg small" id="nV">${[['card','卡片'],['list','列表'],['map','地圖']].map(([k,n])=>`<button data-v="${k}" class="${V===k?'on':''}">${n}</button>`).join('')}</div></div>
   <p class="small muted" style="margin:6px 0">按右下角「✎ 寫一筆」就好，時間、地點、跟哪個行程有關，會自動記下。</p>
   ${!ns.length?'<div class="empty">還沒有日記。<br>看到什麼、跟誰談了什麼，隨手寫一句、拍一張就好。</div>':
-    V==='map'?`${mapBox('dnMap')}<p class="small muted">地圖上是每一篇寫下當時的位置${ns.length-geo.length?`；有 ${ns.length-geo.length} 篇沒有記到位置，不在圖上`:''}。點圖釘看內容。</p>`:
+    V==='map'?`${mapBox('dnMap')}<p class="small muted">地圖上是每一篇寫下當時的位置${ns.length-geo.length?``:''}。點圖釘看內容。</p>${ns.length-geo.length?`<div style="margin:10px 0 6px"><b>沒有位置的 ${ns.length-geo.length} 篇</b>　<span class="small muted">點開 →「調整」→「📍 選位置」就能補上</span></div><div class="card" style="padding:2px 12px">${ns.filter(n=>!(n.lat&&n.lng)).map(row).join('')}</div>`:''}`:
     Object.keys(groups).sort().map(d=>dayHead(d)+(V==='list'?`<div class="card" style="padding:2px 12px">${groups[d].map(row).join('')}</div>`:groups[d].map(noteHTML).join(''))).join('')}
   ${V==='map'?'':reviewCard(t)}`;
   $('#nV').onclick=e=>{const b=e.target.closest('button');if(b){S.noteV=b.dataset.v;render()}};
@@ -1059,7 +1059,9 @@ function noteSheet(n,destInit){
   <div class="thumbs" id="nThumbs" style="margin:6px 0 10px"></div>
   <div id="jAdv" class="hidden"><div class="f2"><label class="f"><span>屬於哪個行程</span><select id="nI"><option value="">（無）</option>${itemsOpt()}</select></label>
   ${t.type==='家庭'?'':`<label class="f"><span>跟誰有關</span><select id="nP"><option value="">（無）</option>${peopleOpt}</select></label>`}</div>
-  <label class="f"><span>地點</span><input id="nPl" value="${esc(r.place||'')}"></label></div>
+  <label class="f"><span>地點名稱</span><input id="nPl" value="${esc(r.place||'')}"></label>
+  <div class="f"><span>地圖上的位置</span><div class="row small"><span id="jPos" class="muted"></span><span class="spacer"></span><button class="btn small" id="jPick">📍 選位置</button><button class="btn small" id="jGps">重新定位</button><button class="btn small hidden" id="jClr">清除</button></div>
+  <div id="jPickBox" class="hidden" style="margin-top:8px"><div class="small muted" style="margin-bottom:6px">點一個行程裡的地點，或直接在地圖上點一下。</div><div class="links" id="jCand" style="margin-bottom:8px"></div>${mapBox('npMap')}</div></div></div>
   ${isNew?`<div class="row small" style="margin-bottom:8px"><span class="muted">存到</span><div class="seg small" id="jDest">${['日記','票券','單據','雜記'].map(k=>`<button data-v="${k}" class="${k===(destInit||'日記')?'on':''}">${k}</button>`).join('')}</div><span class="spacer"></span><button class="btn small" id="nAsk">🤖 問 AI</button></div>`:''}
   <div class="actions"><button class="btn" id="nCam">📷</button><button class="btn" id="nPick">🖼</button>${isNew?'':'<button class="btn danger" id="nD">刪除</button>'}<span class="spacer"></span><button class="btn" id="nX">取消</button><button class="btn primary" id="nS">${isNew?'存到'+(destInit||'日記'):'儲存'}</button></div>`,s=>{
     let dest=destInit||'日記';let tzN=isNew?devTz():(r.tz||t.tz);
@@ -1073,8 +1075,26 @@ function noteSheet(n,destInit){
     const relink=async()=>{if(manual)return;const it=n.itemId?t.items.find(x=>x.id===n.itemId):autoLink(t,ms,pos);r.itemId=it?it.id:undefined;
       const nm=pos?nearPlaceName(t,pos):'';r.place=nm||(it&&it.place&&pos&&it.lat&&hav(pos,it)<0.35?it.title:r.place);head();
       if(pos&&!r.place){const g=await reverseGeo(pos);if(g&&!manual){r.place=g;head()}}};
-    head();
-    if(isNew)getPos(8000).then(c=>{if(c&&!pos&&!photoMeta){pos={lat:c.latitude,lng:c.longitude}}relink();if(!pos)$('#jWhere',s).textContent=''});
+    let pm=null,pmk=null;
+    const posUI=()=>{$('#jPos',s).textContent=pos?`已記下（${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}）`:'還沒有位置';$('#jClr',s).classList.toggle('hidden',!pos);
+      if(pm){if(pmk)pmk.remove();pmk=null;if(pos)pmk=L.circleMarker([pos.lat,pos.lng],{radius:9,color:'#fff',weight:2,fillColor:'#a8326d',fillOpacity:1}).addTo(pm)}};
+    const noPos=()=>{if(!pos&&!r.place){const w=$('#jWhere',s);w.innerHTML='・<a href="#" id="jNoPos">📍 沒抓到位置，點這裡選</a>';$('#jNoPos',s).onclick=e=>{e.preventDefault();$('#jAdv',s).classList.remove('hidden');openPick()}}};
+    const setPos=async(p,name,itemId)=>{manual=true;pos={lat:+p.lat,lng:+p.lng};if(name){r.place=name;$('#nPl',s).value=name}if(itemId){r.itemId=itemId;$('#nI',s).value=itemId}head();posUI();
+      if(!name&&!r.place){const nm=nearPlaceName(t,pos)||await reverseGeo(pos);if(nm&&!r.place){r.place=nm;$('#nPl',s).value=nm;head()}}};
+    const openPick=()=>{const bx=$('#jPickBox',s);bx.classList.remove('hidden');const d=partsIn(ms,tzN).date;const seen=new Set();const cand=[];
+      const add=(x,nm,itemId)=>{if(!x.lat||seen.has(nm))return;seen.add(nm);cand.push({lat:x.lat,lng:x.lng,nm,itemId})};
+      live(t.items).filter(i=>i.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(i=>add(i,i.title.replace(/^入住\s*/,''),i.id));
+      live(t.items).filter(i=>i.kind==='hotel').forEach(i=>add(i,i.title.replace(/^入住\s*/,'')));
+      live(t.spots).forEach(x=>add(x,x.name));
+      let all=false;const drawC=()=>{$('#jCand',s).innerHTML=(all?cand:cand.slice(0,8)).map((c,i)=>`<button data-c="${i}">${esc(c.nm)}</button>`).join('')+(!all&&cand.length>8?`<button data-more="1" style="color:var(--muted)">其他 ${cand.length-8} 個…</button>`:'')};drawC();if(!cand.length)$('#jCand',s).innerHTML=''||'<span class="small muted">行程裡還沒有帶座標的地點，請直接在地圖上點。</span>';
+      $('#jCand',s).onclick=e=>{if(e.target.closest('[data-more]')){all=true;drawC();return}const b=e.target.closest('[data-c]');if(!b)return;const c=cand[+b.dataset.c];setPos(c,c.nm,c.itemId);if(pm)pm.setView([c.lat,c.lng],16)};
+      if(!pm)setTimeout(()=>{const mc=$('#npMap',s);if(mc)mc.style.height='260px';pm=mountMap('npMap',{points:cand.map(c=>({lat:c.lat,lng:c.lng,label:'',color:'#8a94a3',popup:esc(c.nm)})),center:pos?[pos.lat,pos.lng]:t.mapCenter});
+        if(pm){if(pos)pm.setView([pos.lat,pos.lng],16);pm.on('click',e=>setPos({lat:e.latlng.lat,lng:e.latlng.lng}));posUI()}},60)};
+    $('#jPick',s).onclick=openPick;
+    $('#jClr',s).onclick=()=>{manual=true;pos=null;posUI();head()};
+    $('#jGps',s).onclick=async()=>{$('#jPos',s).textContent='定位中…';const c=await getPos(10000);if(c){await setPos({lat:c.latitude,lng:c.longitude});if(pm)pm.setView([pos.lat,pos.lng],16)}else{posUI();toast('還是抓不到，請用「選位置」')}};
+    head();posUI();
+    if(isNew)getPos(8000).then(c=>{if(c&&!pos&&!photoMeta){pos={lat:c.latitude,lng:c.longitude}}relink();posUI();if(!pos){$('#jWhere',s).textContent=r.place?'・'+r.place:'';noPos()}});
     const drawThumbs=()=>{$('#nThumbs',s).innerHTML=r.photos.map(pid=>`<div class="ph" data-pid="${pid}">…</div>`).join('')+pendingPhotos.map((p,i)=>`<img src="${p.url}" alt="" data-pi="${i}">`).join('');hydratePhotos($('#nThumbs',s))};
     drawThumbs();
     const onFiles=async(files,fromCam)=>{for(const f of files){
@@ -1099,7 +1119,7 @@ function noteSheet(n,destInit){
         closeSheet();render();toast(`已存到「${dest==='雜記'?'雜記':'票據'}」`);return}
       if(isNew){r.id=uid()}
       r.at=new Date(ms).toISOString();r.date=partsIn(ms,tzN).date;r.tz=tzN;
-      if(pos){r.lat=+pos.lat.toFixed(5);r.lng=+pos.lng.toFixed(5)}
+      if(pos){r.lat=+pos.lat.toFixed(5);r.lng=+pos.lng.toFixed(5)}else{delete r.lat;delete r.lng}
       await upsert('notes',r);closeSheet();render();toast('已存'+(GH.ready()?'，有網路時會同步':''));
     };
     if(window.innerWidth>700)setTimeout(()=>$('#nT',s).focus(),50);
@@ -1149,7 +1169,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.15・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.16・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
