@@ -888,13 +888,15 @@ function editItem(it){
 /* ----- 地圖元件（內嵌在各頁，可全螢幕） ----- */
 let MAPS=[];
 function destroyMaps(){MAPS.forEach(m=>{try{if(m._gw!=null)navigator.geolocation.clearWatch(m._gw);m.remove()}catch(e){}});MAPS=[]}
-function mapBox(id){return `<div class="mapbox" id="${id}Box"><div class="mapc" id="${id}"></div><div class="mapbtns"><button data-mb="full" title="全螢幕">⤢</button><button data-mb="loc" title="我的位置">📍</button><button data-mb="fit" title="回到這些地點">⟲</button></div></div>`}
+function mapBox(id){return `<div class="mapbox" id="${id}Box"><div class="mapc" id="${id}"></div><div class="mapbtns"><button data-mb="full" title="全螢幕">⤢</button><button data-mb="loc" title="我的位置">📍</button><button data-mb="fit" title="回到這些地點">⟲</button><button data-mb="lang" title="切換地圖文字：英文／當地文字" style="font-size:13px;font-weight:600"></button></div></div>`}
 function mkIcon(label,color,sm){return L.divIcon({className:'',html:`<div class="mk ${sm?'sm':''}" style="background:${color}">${label==null?'':esc(String(label))}</div>`,iconSize:sm?[16,16]:[26,26],iconAnchor:sm?[8,8]:[13,13]})}
 function mountMap(id,{points=[],lines=[],center,onPopup}={}){
   const el=document.getElementById(id);if(!el)return null;
   if(typeof L==='undefined'){el.innerHTML='<div class="empty">地圖元件還沒載入，請連上網路後重開一次。</div>';return null}
   const m=L.map(el,{zoomControl:true,attributionControl:true});
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
+  let tl=null;const setTiles=()=>{if(tl)tl.remove();const en=(S.settings.mapLang||'en')==='en';
+    tl=en?L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,attribution:'Tiles © Esri'}):L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+    tl.addTo(m);tl.bringToBack();const b=box.querySelector('[data-mb="lang"]');if(b)b.textContent=en?'EN':'當地'};
   m._lay=L.layerGroup().addTo(m);m._extra=L.layerGroup().addTo(m);m._pts=[];m._center=center;
   m.draw=(pts,lns=[])=>{m._lay.clearLayers();m._pts=[];const seen={};
     pts.forEach(p=>{const key=p.lat.toFixed(4)+','+p.lng.toFixed(4);seen[key]=(seen[key]||0)+1;const off=(seen[key]-1)*0.00012;const ll=[p.lat+off,p.lng+off];m._pts.push(ll);
@@ -905,6 +907,7 @@ function mountMap(id,{points=[],lines=[],center,onPopup}={}){
   m.draw(points,lines);m.fit();
   if(onPopup)m.on('popupopen',e=>onPopup(e.popup.getElement()));
   const box=document.getElementById(id+'Box');
+  setTiles();{const b=box.querySelector('[data-mb="lang"]');if(b)b.onclick=async()=>{S.settings.mapLang=(S.settings.mapLang||'en')==='en'?'local':'en';await DB.put('meta','settings',S.settings);setTiles();toast(S.settings.mapLang==='en'?'地圖文字：英文':'地圖文字：當地文字')}}
   box.querySelector('[data-mb="fit"]').onclick=()=>m.fit();
   box.querySelector('[data-mb="full"]').onclick=e=>{const on=box.classList.toggle('full');e.currentTarget.textContent=on?'✕':'⤢';setTimeout(()=>m.invalidateSize(),60)};
   const lb=box.querySelector('[data-mb="loc"]');
@@ -1172,7 +1175,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.17・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.18・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1468,9 +1471,9 @@ async function nearbyOSM(pos,kind,rad=700){
   const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
   if(!r.ok)throw new Error('附近資料暫時查不到（'+r.status+'）');const j=await r.json();
   const seen=new Set();const out=[];
-  for(const e of j.elements||[]){const g=e.tags||{};const lat=e.lat||(e.center&&e.center.lat),lng=e.lon||(e.center&&e.center.lon);if(!lat||!g.name)continue;if(seen.has(g.name))continue;seen.add(g.name);
+  for(const e of j.elements||[]){const g=e.tags||{};const lat=e.lat||(e.center&&e.center.lat),lng=e.lon||(e.center&&e.center.lon);if(!lat||!g.name)continue;if(seen.has(g.name))continue;seen.add(g.name);const nmL=g['name:zh-Hant']||g['name:zh']||g['name:en']||'';const nmShow=nmL&&nmL!==g.name?`${nmL}（${g.name}）`:g.name;
     const ty=g.amenity||g.tourism||g.historic||g.highway||g.railway||g.shop||'';
-    out.push({name:g.name,lat,lng,type:OSM_T[ty]||(g.historic?'古蹟':ty),cuisine:g.cuisine||'',hours:g.opening_hours||'',url:g.website||g['contact:website']||'',wiki:g.wikipedia||'',dist:hav(pos,{lat,lng}),routes:g.route_ref||''})}
+    out.push({name:nmShow,lat,lng,type:OSM_T[ty]||(g.historic?'古蹟':ty),cuisine:g.cuisine||'',hours:g.opening_hours||'',url:g.website||g['contact:website']||'',wiki:g.wikipedia||'',dist:hav(pos,{lat,lng}),routes:g.route_ref||''})}
   return out.sort((a,b)=>a.dist-b.dist).slice(0,30)}
 async function runNearby(kind,pos){const t=T();
   if(!pos){toast('定位中…');const c=await getPos(10000);if(!c){toast('抓不到位置；請允許定位，或到戶外再試',3500);return}pos={lat:c.latitude,lng:c.longitude}}
