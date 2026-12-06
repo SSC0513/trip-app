@@ -631,8 +631,8 @@ function viewOverview(v,t){
   ${ended?reviewCard(t):''}
   ${rows.length?`<div class="card stat">${rows.map(([k,ic,n,head,subs,warn])=>`<div class="strow ${warn?'warn':''}" data-go="${k}"><span class="ic">${ic}</span><div class="grow"><div><b>${n}</b>${head?`　<span class="hd2">${esc(head)}</span>`:''}</div>${(subs||[]).map(x=>`<div class="sb">・${esc(x)}</div>`).join('')}</div><span class="muted">›</span></div>`).join('')}</div>`:''}
   ${sec('wx','天氣','<span id="wxSum"></span>')}<div id="wxBox"></div></details>
-  ${sec('alerts','最新狀況',t.alerts&&t.alerts.at?'上次查詢 '+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'還沒查過')}<div class="small muted">罷工、電車停駛、天候警報、機場延誤。</div>
-   <div class="aiout" id="alOut">${t.alerts&&t.alerts.text?md(t.alerts.text):''}</div>
+  ${sec('alerts','最新狀況',t.alerts&&t.alerts.at?'上次查詢 '+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'還沒查過')}<div class="small muted">罷工與交通、天候警報、當地重大新聞；36 小時內要搭的航班會順便更新動態。</div>
+   <div class="aiout" id="alOut">${t.alerts&&t.alerts.text?md(t.alerts.text):''}</div>${nf&&(t.flightStatus||{})[nf.id]?`<div class="small" style="margin-top:6px"><b>${flightNo(nf).code}</b>：${esc((t.flightStatus[nf.id].text||'').replace(/[*#]/g,'').split('\n')[0])}</div>`:''}
    <div class="links"><button id="alGo">🤖 查最新狀況</button><a href="https://www.vasttrafik.se/" target="_blank" rel="noopener">Västtrafik</a><a href="https://www.krisinformation.se/en" target="_blank" rel="noopener">Krisinformation</a><a href="https://www.smhi.se/" target="_blank" rel="noopener">SMHI 氣象</a><a href="https://www.swedavia.com/landvetter/" target="_blank" rel="noopener">蘭德維特機場</a><a href="https://www.schiphol.nl/en/" target="_blank" rel="noopener">史基浦機場</a></div></details>
   ${sec('city','認識這個城市',city.length+' 段')}${city.map(g=>`<details class="card"><summary>${esc(g.title)}</summary>${md(g.body)}<div class="links"><button data-g="${g.id}">編輯</button></div></details>`).join('')||'<div class="muted small">還沒有城市簡介。</div>'}</details>
   ${!ended&&today===t.end?reviewCard(t):''}
@@ -644,9 +644,11 @@ function viewOverview(v,t){
   $('#ovEdit').onclick=()=>goTab('settings');
   v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
   autoFlightCheck(t);
-  $('#alGo').onclick=()=>{
-    aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。行程中的航班：${flights.map(f=>flightNo(f).code+' '+f.date).join('、')||'無'}。\n請上網查：這段期間（以及今天）當地和轉機機場有沒有罷工、大眾運輸停駛或改道、天候警報、機場延誤或抗議活動。分點列出，每點附日期和來源網站名稱；確定沒查到就直說「沒查到相關消息」。最後一句提醒我出門前看哪個官方網站。用繁體中文、全形標點。`,
-      {onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t)}})};
+  $('#alGo').onclick=async()=>{const trans=live(t.items).filter(i=>['transport','pickup'].includes(i.kind)&&i.date>=today).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||''))).map(i=>`${i.date} ${i.time||''} ${i.title}${i.place?'（'+i.place+'）':''}`);
+    const soon=flights.filter(f=>{const d=itemUTC(t,f)-Date.now();return d>-3600e3&&d<36*3600e3});
+    aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。今天是 ${today}。\n我的航班：${flights.filter(f=>f.date>=today).map(f=>flightNo(f).code+' '+f.date+' '+(f.time||'')).join('、')||'無'}\n我排定的其他交通（火車、渡輪、巴士、接送）：\n${trans.map(x=>'- '+x).join('\n')||'無'}\n\n請上網查，然後照下面四段回覆，每段兩三點，每點附日期和來源網站名稱：\n**交通與罷工**：當地和轉機機場有沒有罷工、大眾運輸停駛或改道、機場延誤；我上面排定的那些交通有沒有受影響。\n**天候**：有沒有警報（風、雪、結冰）。\n**當地重大新聞**：這幾天哥德堡或瑞典有什麼大事、大型活動、抗議或治安事件，會影響行程或值得知道的。\n**出門前看**：一句話，該看哪個官方網站。\n哪一段確定沒查到就寫「沒查到相關消息」，不要省略那一段。用繁體中文、全形標點。`,
+      {max:1800,onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);const sm=document.querySelector('[data-ov="alerts"] .sm');if(sm)sm.textContent='剛剛查過';
+        if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else toast('最新狀況查好了')}})};
   bindReview(v,t);
 }
 /* 航班、接送（放在交通頁） */
@@ -1085,16 +1087,18 @@ function viewSettings(v,t){
   <div class="f2"><label class="f"><span>一般問答、查詢</span><select id="kM">${MODELS.map(([k,n])=>`<option value="${k}" ${(S.settings.model||'claude-haiku-5-5')===k?'selected':''}>${n}</option>`).join('')}</select></label>
   <label class="f"><span>路線規劃、檢討整理</span><select id="kP">${MODELS.map(([k,n])=>`<option value="${k}" ${(S.settings.modelPlan||'claude-sonnet-5-5')===k?'selected':''}>${n}</option>`).join('')}</select></label></div>
   <p class="small muted" style="margin-top:-4px">簡單的事用便宜的 Haiku；需要多想的（排路線、寫檢討）用 Sonnet。問 AI 的視窗裡也可以臨時換。</p>
-  <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div></div>
+  <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.11・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.12・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
   $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;S.chatModel=null;await DB.put('meta','settings',S.settings);toast('已儲存')};
   $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
-    try{const a=await callClaude([{role:'user',content:'請只回覆「連線成功」四個字。'}],{max:20,search:false});toast('Claude 回覆：'+a)}catch(e){toast('失敗：'+e.message,4000)}finally{b.disabled=false;b.textContent='測試'}};
+    try{const a=await callClaude([{role:'user',content:'請只回覆「連線成功」四個字。'}],{max:20,search:false});toast('Claude 回覆：'+a+'。接著測上網搜尋…',2500);
+      await callClaude([{role:'user',content:'請上網搜尋「Göteborg weather today」，用一句話回覆查到的氣溫。'}],{max:300});
+      const m=S.searchErr?'上網搜尋不能用：'+S.searchErr+'。請到 Claude Console 的組織設定，確認 Web search 工具有開。':'連線和上網搜尋都正常。';$('#kMsg').textContent=m;toast(m,6000)}catch(e){toast('失敗：'+e.message,4000)}finally{b.disabled=false;b.textContent='測試'}};
   $('#sSave').onclick=async()=>{Object.assign(S.settings,{owner:$('#sO').value.trim(),repo:$('#sR').value.trim()||'trip-data',token:$('#sK').value.trim()});await DB.put('meta','settings',S.settings);await syncAll(true);render()};
   $('#sSync').onclick=()=>syncAll(true);
   if(t){$('#tSave').onclick=async()=>{Object.assign(t,{title:$('#tTi').value.trim()||t.title,type:$('#tTy').value,city:$('#tCi').value.trim(),start:$('#tSt').value,end:$('#tEn').value,tz:$('#tTz').value.trim()||t.tz,summary:$('#tSum').value.trim()});bumpMeta(t);await saveTrip(t);toast('已儲存');render()};
@@ -1130,7 +1134,7 @@ async function copyAndOpenAI(txt){const ai=S.settings.ai||'claude';
 /* ===================== 內建 AI（Claude API） ===================== */
 const MODELS=[['claude-haiku-5-5','Haiku（快、便宜）'],['claude-sonnet-5-5','Sonnet（較聰明）'],['claude-opus-5-5','Opus（最強、最貴）']];
 function modelName(k){return ((MODELS.find(m=>m[0]===k)||['','Claude'])[1]).replace(/（.*）/,'')}
-const SYS=`你是使用者出國時的隨身助理。用繁體中文、全形標點、平實簡短的口語回答，不要誇張用語。時間一律用當地時間。營業時間、班次、活動日期這類會變動的資訊，盡量用網路搜尋確認；查不到或不確定就直說，並提醒以官方公告為準。`;
+const SYS=`你是使用者出國時的隨身助理。用繁體中文、全形標點、平實簡短的口語回答，不要誇張用語。不要寫「我先查一下」這類開場白，直接給結果。時間一律用當地時間。營業時間、班次、活動日期這類會變動的資訊，盡量用網路搜尋確認；查不到或不確定就直說，並提醒以官方公告為準。`;
 function hasKey(){return !!(S.settings.apiKey||'').trim()}
 async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,model=null}={}){
   if(!navigator.onLine)throw new Error('目前離線，連上網路才能問 AI');
@@ -1138,12 +1142,17 @@ async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,
   if(search)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:3}];
   const go=async b=>{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)});
     const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
-  const textOf=j=>(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('').trim();
-  let j;try{j=await go(body)}catch(e){if(body.tools&&e.status===400){delete body.tools;j=await go(body)}else if(e.status===401)throw new Error('API 金鑰不對，請到設定檢查');else throw e}
+  const textOf=j=>{const c=j.content||[];let k=-1;c.forEach((x,i)=>{if(x.type&&x.type!=='text'&&x.type!=='thinking')k=i});const after=c.slice(k+1).filter(x=>x.type==='text').map(x=>x.text).join('').trim();return after||c.filter(x=>x.type==='text').map(x=>x.text).join('').trim()};
+  const NOSEARCH='\n\n注意：這次無法使用網路搜尋。不要假裝去查、不要說「我先查一下」，直接說明查不到即時資訊，再依你已知的一般情況回答，並建議該看哪個官方網站。';
+  let j,noSearch=false;
+  try{j=await go(body)}catch(e){if(body.tools&&(e.status===400||e.status===403)){S.searchErr=e.message;delete body.tools;body.system=system+NOSEARCH;noSearch=true;j=await go(body)}else if(e.status===401)throw new Error('API 金鑰不對，請到全域設定檢查');else throw e}
+  if(search&&!noSearch)S.searchErr='';
   let out=textOf(j);
-  for(let i=0;i<3&&j.stop_reason==='pause_turn';i++){body.messages=[...body.messages,{role:'assistant',content:j.content}];j=await go(body);out=(out+'\n'+textOf(j)).trim()}
-  if(!out&&body.tools){delete body.tools;body.messages=messages;j=await go(body);out=textOf(j)}
+  for(let i=0;i<3&&j.stop_reason==='pause_turn';i++){body.messages=[...body.messages,{role:'assistant',content:j.content}];j=await go(body);out=textOf(j)||out}
+  if(out&&out.length<70&&/先查|我來查|讓我|稍等|查一下|查詢中/.test(out)&&j.stop_reason!=='max_tokens'){body.messages=[...messages,{role:'assistant',content:out},{role:'user',content:'請繼續，直接給我結果。'}];j=await go(body);const o2=textOf(j);if(o2)out=o2}
+  if(!out&&body.tools){delete body.tools;body.system=system+NOSEARCH;noSearch=true;body.messages=messages;j=await go(body);out=textOf(j)}
   if(!out)throw new Error(j.stop_reason==='max_tokens'?'回答太長被截斷了，請把問題拆小一點再問':'AI 這次沒有回覆內容，請再送一次');
+  if(noSearch&&search)out='（這次沒辦法上網查，以下不是即時資訊。）\n\n'+out;
   return out;
 }
 function parseJSONReply(txt){const m=txt.match(/```(?:json)?\s*([\s\S]*?)```/);let s=m?m[1]:txt;const a=s.indexOf('{'),b=s.lastIndexOf('}');if(a<0||b<0)throw new Error('AI 沒有回傳卡片格式');return JSON.parse(s.slice(a,b+1))}
@@ -1561,9 +1570,9 @@ function aiAssistBar(s){
   if(!s||s.classList.contains('jsheet')||s.classList.contains('chat')||s.querySelector('#gIn,#navList'))return;
   const fields=()=>[...s.querySelectorAll('label.f')].map(l=>{const c=l.querySelector('input:not([type=password]):not([type=checkbox]):not([type=file]),select,textarea');const sp=l.querySelector('span');return c&&c.id?{c,id:c.id,name:sp?sp.textContent:c.id}:null}).filter(Boolean);
   if(fields().length<2)return;const h=s.querySelector('h3');if(!h)return;
-  h.insertAdjacentHTML('afterend',`<div class="aibar"><span>🤖</span><input id="abQ" placeholder="請 AI 幫忙填，可附名片、截圖、檔案" enterkeyhint="go"><button class="btn" id="abFile" title="附檔案或照片">📎</button><button class="btn" id="abCam" title="拍照">📷</button><button class="btn primary" id="abGo">填</button></div><div class="small muted" id="abMsg" style="margin:0 2px 10px"></div>`);
+  h.insertAdjacentHTML('afterend',`<div class="small muted" style="margin:-4px 2px 4px">不想自己打字就交給 AI：它會查資料、把下面的欄位填好，你看過再按儲存。</div><div class="aibar"><span>🤖</span><input id="abQ" placeholder="告訴 AI 要查什麼、補什麼（可附照片或檔案）" enterkeyhint="go"><button class="btn" id="abFile" title="附檔案或照片">📎</button><button class="btn" id="abCam" title="拍照">📷</button><button class="btn primary" id="abGo">交給 AI</button></div><div class="small muted" id="abMsg" style="margin:0 2px 10px"></div>`);
   let atts=[];const msg=$('#abMsg',s);const say=x=>msg.textContent=x;
-  const add=async files=>{for(const f of files){try{atts.push(await fileToBlock(f))}catch(e){toast(e.message||('讀不了 '+f.name))}}say(atts.length?`已附 ${atts.length} 個檔案，按「填」`:'')};
+  const add=async files=>{for(const f of files){try{atts.push(await fileToBlock(f))}catch(e){toast(e.message||('讀不了 '+f.name))}}say(atts.length?`已附 ${atts.length} 個檔案，按「交給 AI」`:'')};
   $('#abFile',s).onclick=()=>{const i=$('#anyIn');i.value='';i.onchange=()=>add([...i.files]);i.click()};
   $('#abCam',s).onclick=()=>{const i=$('#camIn');i.value='';i.onchange=()=>add([...i.files]);i.click()};
   const run=async()=>{if(!hasKey()){toast('要先在全域設定填 Claude API 金鑰');return}const q=$('#abQ',s).value.trim();const F=fields();
@@ -1576,7 +1585,7 @@ function aiAssistBar(s){
         if(f.c.tagName==='SELECT'){const o=[...f.c.options].find(o=>o.value===v||o.textContent===v);if(!o)continue;f.c.value=o.value}else f.c.value=v;
         f.c.dispatchEvent(new Event('change',{bubbles:true}));f.c.classList.add('aifilled');n++}
       say(n?`填了 ${n} 欄（黃底），看過沒問題再按儲存。${j.note||''}`:(j.note||'沒有可以填的內容。'));atts=[]}
-    catch(e){say('');toast(e.message,4500)}finally{b.disabled=false;b.textContent='填'}};
+    catch(e){say('');toast(e.message,4500)}finally{b.disabled=false;b.textContent='交給 AI'}};
   $('#abGo',s).onclick=run;$('#abQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run()}}}
 function closeSheet(){if(sheetEl){sheetEl.remove();sheetEl=null}}
 $('#fab').onclick=()=>{if(S.tab==='people')editPerson({});else noteSheet({})};
