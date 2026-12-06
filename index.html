@@ -653,8 +653,8 @@ function viewOverview(v,t){
   $('#alGo').onclick=async()=>{const trans=live(t.items).filter(i=>['transport','pickup'].includes(i.kind)&&i.date>=today).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||''))).map(i=>`${i.date} ${i.time||''} ${i.title}${i.place?'（'+i.place+'）':''}`);
     const soon=flights.filter(f=>{const d=itemUTC(t,f)-Date.now();return d>-3600e3&&d<36*3600e3});
     aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。今天是 ${today}。\n我的航班：${flights.filter(f=>f.date>=today).map(f=>flightNo(f).code+' '+f.date+' '+(f.time||'')).join('、')||'無'}\n我排定的其他交通（火車、渡輪、巴士、接送）：\n${trans.map(x=>'- '+x).join('\n')||'無'}\n\n請上網查，然後照下面四段回覆，每段兩三點，每點附日期和來源網站名稱：\n**交通與罷工**：當地和轉機機場有沒有罷工、大眾運輸停駛或改道、機場延誤；我上面排定的那些交通有沒有受影響。\n**天候**：有沒有警報（風、雪、結冰）。\n**當地重大新聞**：這幾天哥德堡或瑞典有什麼大事、大型活動、抗議或治安事件，會影響行程或值得知道的。\n**出門前看**：一句話，該看哪個官方網站。\n哪一段確定沒查到就寫「沒查到相關消息」，不要省略那一段。用繁體中文、全形標點。`,
-      {max:2000,heavy:true,wait:'🔎 正在上網查交通、天候和新聞，大約 20–40 秒，查完會顯示在這裡…',onDone:async a=>{if(a.replace(/（這次沒辦法上網查[^）]*）/,'').trim().length<80){$('#alOut').innerHTML='<div class="small" style="color:var(--warn)">這次沒有查到完整結果，請再按一次。還是不行的話，改用右上角「問 AI」直接問。</div>';return}
-        t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
+      {max:2000,heavy:true,wait:'🔎 正在上網查交通、天候和新聞，大約 20–40 秒，查完會顯示在這裡…',onDone:async a=>{if(a.replace(/（這次沒辦法上網查[^）]*）/,'').trim().length<80){const o=$('#alOut');if(o)o.innerHTML='<div class="small" style="color:var(--warn)">這次沒有查到完整結果，請再按一次。還是不行的話，改用右上角「問 AI」直接問。</div>';else toast('最新狀況這次沒查到完整結果，請回總覽再查一次',4000);return}
+        t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);if(T()!==t){toast('最新狀況查好了（在另一趟行程）');return}await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
         for(const old of live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(10))await remove('alertlog',old.id);S.ovOpen.alerts=true;
         if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else{toast('最新狀況查好了');render()}}})};
   bindReview(v,t);
@@ -1098,7 +1098,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.13.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.13.2・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1273,8 +1273,11 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
         const content=[...atts,{type:'text',text:ctx+(q||'請看附件')}];
         S.chat.push({role:'user',content,show:q||'（附件）',nimg:atts.length});$('#cQ',s).value='';const sent=atts;atts=[];showAtt();draw();
         log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;
-        let ans;try{ans=await callClaude(S.chat.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:2500})}catch(e){S.chat.pop();atts=sent;showAtt();$('#cQ',s).value=q;throw e}
-        const p=parseActs(ans);S.chat.push({role:'assistant',content:ans,acts:p.acts||undefined});await persistChat();draw();
+        const conv=S.chat;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}const cid=S.chatId,cat=S.chatAt;
+        let ans;try{ans=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:2500})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
+        const p=parseActs(ans);conv.push({role:'assistant',content:ans,acts:p.acts||undefined});
+        if(S.chat===conv&&T()===t){await persistChat();draw()}
+        else if(T()===t){const keep=[S.chat,S.chatId,S.chatAt];S.chat=conv;S.chatId=cid;S.chatAt=cat;await persistChat();[S.chat,S.chatId,S.chatAt]=keep;toast('剛剛那題 AI 回答了，在「AI 對話」紀錄裡',4000)}
       }catch(e){draw();toast(e.message,4500)}
       finally{btn.disabled=false;btn.textContent='送出'}};
     $('#cGo',s).onclick=send;
