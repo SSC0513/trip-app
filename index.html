@@ -888,7 +888,7 @@ function editItem(it){
 /* ----- 地圖元件（內嵌在各頁，可全螢幕） ----- */
 let MAPS=[];
 function destroyMaps(){MAPS.forEach(m=>{try{if(m._gw!=null)navigator.geolocation.clearWatch(m._gw);m.remove()}catch(e){}});MAPS=[]}
-function mapBox(id){return `<div class="mapbox" id="${id}Box"><div class="mapc" id="${id}"></div><div class="mapbtns"><button data-mb="full" title="全螢幕">⤢</button><button data-mb="loc" title="我的位置">📍</button><button data-mb="fit" title="回到這些地點">⟲</button><button data-mb="lang" title="切換地圖文字：英文／當地文字" style="font-size:13px;font-weight:600"></button></div></div>`}
+function mapBox(id){return `<div class="mapbox" id="${id}Box"><div class="mapc" id="${id}"></div><div class="mapbtns"><button data-mb="full" title="全螢幕">⤢</button><button data-mb="loc" title="我的位置">📍</button><button data-mb="fit" title="回到這些地點">⟲</button><button data-mb="lang" title="切換地圖文字：英文／當地文字" style="font-size:11px;font-weight:600;letter-spacing:0;padding:0;white-space:nowrap"></button></div></div>`}
 function mkIcon(label,color,sm){return L.divIcon({className:'',html:`<div class="mk ${sm?'sm':''}" style="background:${color}">${label==null?'':esc(String(label))}</div>`,iconSize:sm?[16,16]:[26,26],iconAnchor:sm?[8,8]:[13,13]})}
 function mountMap(id,{points=[],lines=[],center,onPopup}={}){
   const el=document.getElementById(id);if(!el)return null;
@@ -896,18 +896,18 @@ function mountMap(id,{points=[],lines=[],center,onPopup}={}){
   const m=L.map(el,{zoomControl:true,attributionControl:true});
   let tl=null;const setTiles=()=>{if(tl)tl.remove();const en=(S.settings.mapLang||'en')==='en';
     tl=en?L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,attribution:'Tiles © Esri'}):L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
-    tl.addTo(m);tl.bringToBack();const b=box.querySelector('[data-mb="lang"]');if(b)b.textContent=en?'EN':'當地'};
+    tl.addTo(m);tl.bringToBack();const b=box.querySelector('[data-mb="lang"]');if(b)b.textContent=en?'EN':'LOC'};
   m._lay=L.layerGroup().addTo(m);m._extra=L.layerGroup().addTo(m);m._pts=[];m._center=center;
   m.draw=(pts,lns=[])=>{m._lay.clearLayers();m._pts=[];const seen={};
     pts.forEach(p=>{const key=p.lat.toFixed(4)+','+p.lng.toFixed(4);seen[key]=(seen[key]||0)+1;const off=(seen[key]-1)*0.00012;const ll=[p.lat+off,p.lng+off];m._pts.push(ll);
-      L.marker(ll,{icon:mkIcon(p.label,p.color||'#1f5fbf',p.sm)}).addTo(m._lay).bindPopup(p.popup||esc(p.title||''))});
+      L.marker(ll,{icon:(p.dot?L.divIcon({className:'',html:`<div style="width:10px;height:10px;border-radius:50%;background:${p.color};border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)"></div>`,iconSize:[14,14],iconAnchor:[7,7]}):mkIcon(p.label,p.color||'#1f5fbf',p.sm))}).addTo(m._lay).bindPopup(p.popup||esc(p.title||''))});
     lns.forEach(l=>L.polyline([[l.a.lat,l.a.lng],[l.b.lat,l.b.lng]],{color:l.color,weight:4,opacity:.8,dashArray:l.dash||null}).addTo(m._lay))};
   m.extra=(pts)=>{m._extra.clearLayers();pts.forEach(p=>L.marker([p.lat,p.lng],{icon:mkIcon(p.label,p.color||'#7b8794',true)}).addTo(m._extra).bindPopup(p.popup||esc(p.title||'')))};
   m.fit=(also=[])=>{const all=[...m._pts,...also];if(all.length)m.fitBounds(all,{padding:[30,30],maxZoom:15});else m.setView(m._center||[57.7089,11.9746],13)};
   m.draw(points,lines);m.fit();
   if(onPopup)m.on('popupopen',e=>onPopup(e.popup.getElement()));
   const box=document.getElementById(id+'Box');
-  setTiles();{const b=box.querySelector('[data-mb="lang"]');if(b)b.onclick=async()=>{S.settings.mapLang=(S.settings.mapLang||'en')==='en'?'local':'en';await DB.put('meta','settings',S.settings);setTiles();toast(S.settings.mapLang==='en'?'地圖文字：英文':'地圖文字：當地文字')}}
+  setTiles();{const b=box.querySelector('[data-mb="lang"]');if(b)b.onclick=async()=>{S.settings.mapLang=(S.settings.mapLang||'en')==='en'?'local':'en';await DB.put('meta','settings',S.settings);setTiles();toast(S.settings.mapLang==='en'?'地圖文字：英文（EN）':'地圖文字：當地文字（LOC）')}}
   box.querySelector('[data-mb="fit"]').onclick=()=>m.fit();
   box.querySelector('[data-mb="full"]').onclick=e=>{const on=box.classList.toggle('full');e.currentTarget.textContent=on?'✕':'⤢';setTimeout(()=>m.invalidateSize(),60)};
   const lb=box.querySelector('[data-mb="loc"]');
@@ -1018,10 +1018,10 @@ function viewNotes(v,t){
   $('#nV').onclick=e=>{const b=e.target.closest('button');if(b){S.noteV=b.dataset.v;render()}};
   v.querySelectorAll('[data-nrow]').forEach(el=>el.onclick=e=>{if(e.target.tagName==='IMG')return;noteSheet(t.notes.find(x=>x.id===el.dataset.nrow))});
   if($('#dnMap')){const box=$('#dnMapBox .mapc');if(box)box.style.height='62vh';
-    const dm=mountMap('dnMap',{points:geo.map((n,i)=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);return {lat:n.lat,lng:n.lng,label:'',sm:true,color:'#a8326d',popup:`<b>${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}</b>${n.place?'・'+esc(n.place):''}<br>${esc((n.text||'（照片）').slice(0,80))}${(n.photos||[]).length?`<br><span style="color:#6b7480">${n.photos.length} 張照片</span>`:''}<br><a href="#" data-nopen="${n.id}">打開這篇</a>`}}),
+    const dm=mountMap('dnMap',{points:geo.map((n,i)=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);return {lat:n.lat,lng:n.lng,label:'',sm:true,dot:true,color:'#a8326d',popup:`<b>${esc(lt.date.slice(5).replace('-','/'))} ${esc(lt.time)}</b>${n.place?'・'+esc(n.place):''}<br>${esc((n.text||'（照片）').slice(0,80))}${(n.photos||[]).length?`<br><span style="color:#6b7480">${n.photos.length} 張照片</span>`:''}<br><a href="#" data-nopen="${n.id}">打開這篇</a>`}}),
       lines:geo.slice(1).map((n,i)=>({a:geo[i],b:n,color:'#d9a5c0',dash:'2 8'})),center:t.mapCenter,
       onPopup:el=>{const a=el.querySelector('[data-nopen]');if(a)a.onclick=ev=>{ev.preventDefault();noteSheet(t.notes.find(x=>x.id===a.dataset.nopen))}}});
-    if(dm)geo.forEach(n=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);const first=(n.text||'').trim().split('\n')[0];const ti=first?(first.length>14?first.slice(0,14)+'…':first):(n.place||'（照片）');L.marker([n.lat,n.lng],{interactive:false,keyboard:false,icon:L.divIcon({className:'dnlab',html:`<b>${esc(ti)}</b><span>${+lt.date.slice(5,7)}/${+lt.date.slice(8)} ${esc(lt.time)}</span>`,iconSize:null,iconAnchor:[-11,12]})}).addTo(dm)})}
+    if(dm)geo.forEach(n=>{const lt=partsIn(new Date(n.at).getTime(),n.tz||t.tz);const first=(n.text||'').trim().split('\n')[0];const ti=first?(first.length>14?first.slice(0,14)+'…':first):(n.place||'（照片）');L.marker([n.lat,n.lng],{interactive:false,keyboard:false,icon:L.divIcon({className:'dnlab',html:`<b>${esc(ti)}</b><span>${+lt.date.slice(5,7)}/${+lt.date.slice(8)} ${esc(lt.time)}</span>`,iconSize:null,iconAnchor:[-9,12]})}).addTo(dm)})}
   bindNoteEdits(v);bindReview(v,t);
 }
 function bindNoteEdits(root){root.querySelectorAll('[data-ne]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=T().notes.find(x=>x.id===b.dataset.ne);noteSheet(n)})}
@@ -1175,7 +1175,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.19・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.20・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
