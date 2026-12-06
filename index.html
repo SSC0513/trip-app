@@ -145,12 +145,27 @@ h3{font-size:15px;margin:14px 0 6px}
 .seg button{border:none;background:none;padding:6px 12px;cursor:pointer}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
 code{background:#eef0f3;border-radius:5px;padding:1px 5px;font-size:13px}
-#map{height:calc(100vh - 210px - var(--safe-b) - var(--safe-t));min-height:320px;border-radius:var(--r);border:1px solid var(--line);margin-top:8px}
+#map{height:calc(62vh - var(--safe-t));min-height:300px;border-radius:var(--r);border:1px solid var(--line);margin-top:8px}
 @media(min-width:900px){#map{height:calc(100vh - 150px)}}
 .mk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .mapbar{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}
 .mapbar::-webkit-scrollbar{display:none}
 .mapbar .day{padding:4px 9px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip:active{background:var(--accent-soft)}
+.chatlog{max-height:42vh;overflow:auto;margin:8px 0}
+.chatlog .cu{background:var(--accent-soft);border-radius:12px;padding:8px 11px;margin:6px 0 6px 30px;white-space:pre-wrap}
+.chatlog .ca{background:#f4f5f7;border-radius:12px;padding:8px 11px;margin:6px 30px 6px 0}
+.inp{border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:16px;background:#fff}
+.spot .nm{font-weight:600}
+.spot.planned{border-color:#bfe3cd}
+.leg{font-size:12px;color:var(--muted);margin:-3px 0 9px 72px;cursor:pointer}
+.leg.pending{color:#b4541a}
+.leg-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 11px;margin:0 0 8px}
+.seg.small button{padding:4px 8px;font-size:12px}
+nav.tabs button{font-size:11px}
+@media(min-width:900px){nav.tabs button{font-size:15px}}
 .leaflet-popup-content{font:14px/1.45 -apple-system,"PingFang TC",sans-serif;margin:10px 12px}
 </style>
 </head>
@@ -228,7 +243,7 @@ const DB={db:null,
 
 /* ===================== 狀態 ===================== */
 const S={screen:'home',trips:{},cur:null,tab:'plan',day:null,settings:{owner:'SSC0513',repo:'trip-data',token:'',branch:'main'},dirty:{},syncing:false,lastSync:null,peopleOpen:{},noteFilter:'all'};
-const COLL=['items','guide','shopping','people','notes','todos'];
+const COLL=['items','guide','shopping','people','notes','todos','spots','legs'];
 function T(){return S.trips[S.cur]}
 function live(arr){return (arr||[]).filter(x=>!x.deleted)}
 async function saveTrip(t,markDirty=true){
@@ -354,10 +369,10 @@ function md(src){
 function mapLink(q){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q)}
 
 /* ===================== 分頁 ===================== */
-const TABS=[['plan','🗓','行程'],['map','🗺','地圖'],['guide','🧭','城市'],['people','👤','人物'],['notes','📝','紀錄'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
+const TABS=[['plan','🗓','行程'],['map','🗺','地圖'],['spots','🎡','景點'],['transit','🚋','交通'],['people','👤','人物'],['notes','📝','紀錄'],['todo','✅','追蹤'],['settings','⚙︎','設定']];
 function renderTabs(){
   const fam=T()&&T().type==='家庭';
-  $('#tabs').innerHTML=TABS.filter(([k])=>!(fam&&k==='people')).map(([k,ic,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}"><span class="ic">${ic}</span>${n}</button>`).join('');
+  $('#tabs').innerHTML=TABS.filter(([k])=>k!=='settings'&&!(fam&&k==='people')).map(([k,ic,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}"><span class="ic">${ic}</span>${n}</button>`).join('');
 }
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tab=b.dataset.tab;location.hash='t='+encodeURIComponent(S.cur)+'&'+S.tab;render();window.scrollTo(0,0)};
 function renderHeader(){
@@ -365,11 +380,11 @@ function renderHeader(){
   document.body.classList.toggle('home',home);
   $('#backBtn').classList.toggle('hidden',home&&S.screen!=='settings');
   $('#aiBtn').classList.toggle('hidden',home);
-  $('#gearBtn').classList.toggle('hidden',!home||S.screen==='settings');
+  $('#gearBtn').classList.toggle('hidden',S.screen==='settings'||(S.screen==='trip'&&S.tab==='settings'));
   $('#hTitle').textContent=S.screen==='trip'&&t?t.title:S.screen==='settings'?'設定':'行旅';
 }
 $('#backBtn').onclick=()=>{S.screen='home';location.hash='';render();window.scrollTo(0,0)};
-$('#gearBtn').onclick=()=>{S.screen='settings';render()};
+$('#gearBtn').onclick=()=>{if(S.screen==='trip'){S.tab='settings';location.hash='t='+encodeURIComponent(S.cur)+'&settings'}else S.screen='settings';render();window.scrollTo(0,0)};
 async function openTrip(id,tab='plan'){S.cur=id;S.day=null;S.tab=tab;S.screen='trip';await DB.put('meta','cur',id);location.hash='t='+encodeURIComponent(id)+'&'+tab;render();window.scrollTo(0,0)}
 function tripStatus(t){const today=todayIn('Asia/Taipei');
   if(t.start&&t.end&&today>=t.start&&today<=t.end){const n=Math.round((Date.parse(today)-Date.parse(t.start))/864e5)+1;return {c:'now',s:`進行中・第 ${n} 天`,g:0}}
@@ -405,7 +420,8 @@ function render(){
   if(S.screen==='home'){viewHome(v);return}
   if(S.screen==='settings'){viewSettings(v,null);return}
   if(S.tab!=='map')stopMap();
-  ({plan:viewPlan,map:viewMap,guide:viewGuide,people:viewPeople,notes:viewNotes,todo:viewTodo,settings:viewSettings})[S.tab](v,t);
+  if(S.tab==='guide')S.tab='spots';
+  ({plan:viewPlan,map:viewMap,spots:viewSpots,transit:viewTransport,people:viewPeople,notes:viewNotes,todo:viewTodo,settings:viewSettings})[S.tab](v,t);
   hydratePhotos(v);
 }
 
@@ -423,13 +439,14 @@ function viewPlan(v,t){
   v.innerHTML=`<div class="plan-wrap"><div class="days" id="days">${days.map(d=>{const l=dateLabel(d);return `<button class="day ${d===S.day?'on':''} ${d===tday?'today':''}" data-d="${d}"><b>${l.md}（${l.wd}）</b><span>${esc((t.dayNotes||{})[d]||'')}</span></button>`}).join('')}</div>
   <div><div class="daytitle"><h2>${dl.md}（${dl.wd}）</h2><span class="muted small">${esc((t.dayNotes||{})[S.day]||'')}</span><span class="spacer"></span><button class="btn small" id="genBtn">📥 匯入資料</button><button class="btn small" id="addItem">＋ 行程</button></div>
   ${S.day===tday?`<div class="nownote">現在 ${partsIn(now,t.tz).time}（${tzShort(t.tz)}）・台灣 ${partsIn(now,t.homeTz||'Asia/Taipei').time}</div>`:''}
-  ${items.length?items.map(it=>itemHTML(t,it,it.id===nextId)).join(''):'<div class="empty">這天還沒有行程</div>'}
+  ${items.length?(()=>{const geo=items.filter(i=>i.lat&&i.lng);return items.map(it=>{let h=itemHTML(t,it,it.id===nextId);const gi=geo.indexOf(it);if(gi>=0&&gi<geo.length-1)h+=legRowHTML(t,it,geo[gi+1]);return h}).join('')})():'<div class="empty">這天還沒有行程</div>'}
   ${dayNotes?`<p class="small muted">這天有 ${dayNotes} 則紀錄，在「紀錄」分頁。</p>`:''}</div></div>`;
   $('#days').onclick=e=>{const b=e.target.closest('.day');if(b){S.day=b.dataset.d;render()}};
   $('#addItem').onclick=()=>editItem({date:S.day,kind:'city'});
   $('#genBtn').onclick=()=>genSheet(t.id);
   v.querySelectorAll('.item').forEach(el=>el.onclick=e=>{if(e.target.closest('a,.links button'))return;const it=t.items.find(x=>x.id===el.dataset.id);editItem(it)});
   v.querySelectorAll('[data-note-for]').forEach(b=>b.onclick=()=>composeNote({itemId:b.dataset.noteFor}));
+  v.querySelectorAll('[data-goroute]').forEach(b=>b.onclick=()=>{S.mapDay=b.dataset.goroute;S.tab='map';render();window.scrollTo(0,0)});
   v.querySelectorAll('.icol .de').forEach(d=>d.onclick=e=>{if(window.innerWidth<900){e.stopPropagation();d.classList.toggle('open')}});
 }
 function itemHTML(t,it,isNext){
@@ -482,7 +499,8 @@ function viewMap(v,t){
   stopMap();
   const days=tripDays(t);const sel=S.mapDay||'all';
   v.innerHTML=`<div class="mapbar"><button class="day ${sel==='all'?'on':''}" data-md="all"><b>全部</b></button>${days.map(d=>{const l=dateLabel(d);return `<button class="day ${sel===d?'on':''}" data-md="${d}"><b>${l.md}</b></button>`}).join('')}<span class="spacer"></span><button class="btn small" id="gpsBtn">📍 我的位置</button></div>
-  <div id="map"></div><p class="small muted" style="margin:6px 2px">有網路時看過的區域會存在手機裡，沒網路也看得到；建議在飯店把常去的地方先滑過一遍。</p>`;
+  <div id="map"></div>${sel!=='all'?routePanel(t,sel):''}<p class="small muted" style="margin:6px 2px">有網路時看過的區域會存在手機裡，沒網路也看得到；建議在飯店把常去的地方先滑過一遍。</p>`;
+  if(sel!=='all')bindRoute(t,sel);
   v.querySelectorAll('[data-md]').forEach(b=>b.onclick=()=>{S.mapDay=b.dataset.md;render()});
   if(typeof L==='undefined'){$('#map').innerHTML='<div class="empty">地圖元件還沒載入，請連上網路後重開一次。</div>';return}
   MAP=L.map('map',{zoomControl:true,attributionControl:true});
@@ -495,6 +513,7 @@ function viewMap(v,t){
     const l=dateLabel(it.date);
     L.marker(ll,{icon}).addTo(MAP).bindPopup(`<b>${esc(it.title)}</b><br>${l.md}（${l.wd}）${esc(it.time||'')}${it.place?'<br><span style="color:#6b7480">'+esc(it.place)+'</span>':''}<br><a href="${mapLink(it.mapQuery||it.place||(it.lat+','+it.lng))}" target="_blank" rel="noopener">用 Google 地圖導航</a>　<a href="#" data-goday="${it.date}">看行程</a>`);
   });
+  if(sel!=='all')dayLegs(t,sel).forEach(l=>L.polyline([[l.from.lat,l.from.lng],[l.to.lat,l.to.lng]],{color:MODE[l.mode].c,weight:4,opacity:.8,dashArray:l.mode==='walk'?'2 8':l.mode==='taxi'?null:'10 6'}).addTo(MAP));
   if(pts.length)MAP.fitBounds(pts,{padding:[30,30],maxZoom:15});else if(t.mapCenter)MAP.setView(t.mapCenter,13);else MAP.setView([57.7089,11.9746],12);
   MAP.on('popupopen',e=>{const a=e.popup.getElement().querySelector('[data-goday]');if(a)a.onclick=ev=>{ev.preventDefault();S.day=a.dataset.goday;S.tab='plan';render()}});
   $('#gpsBtn').onclick=startGPS;
@@ -512,24 +531,12 @@ function startGPS(){
     {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
 }
 
-/* ----- 城市 ----- */
-function viewGuide(v,t){
-  const shop=live(t.shopping);
-  v.innerHTML=`<h2>${esc(t.city||'城市')}</h2>
-  ${live(t.guide).map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.title)}</h3><span class="spacer"></span><button class="btn small" data-g="${g.id}">編輯</button></div>${md(g.body)}</div>`).join('')}
-  <div class="card"><div class="row"><h3 style="margin:0">紀念品清單</h3><span class="spacer"></span><button class="btn small" id="addShop">＋</button></div>
-  ${shop.length?shop.map(s=>`<label class="chk ${s.done?'done':''}"><input type="checkbox" data-s="${s.id}" ${s.done?'checked':''}><div class="grow"><div class="ti">${esc(s.name)}</div><div class="small muted">${esc([s.where,s.note].filter(Boolean).join('・'))}</div></div></label>`).join(''):'<div class="muted small">還沒有項目</div>'}</div>
-  <button class="btn" id="addGuide">＋ 新增一段說明</button>`;
-  v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
-  v.querySelectorAll('[data-s]').forEach(c=>c.onchange=async()=>{const s=t.shopping.find(x=>x.id===c.dataset.s);s.done=c.checked;await upsert('shopping',s);render()});
-  $('#addShop').onclick=()=>editShop({});
-  $('#addGuide').onclick=()=>editGuide({});
-}
+/* ----- 城市資訊編輯 ----- */
 function editGuide(g){const isNew=!g.id;const r={...g};
   sheet(`<h3>${isNew?'新增說明':'編輯說明'}</h3><label class="f"><span>標題</span><input id="gT" value="${esc(r.title||'')}"></label><label class="f"><span>內容（「- 」開頭為清單，**粗體**）</span><textarea id="gB" style="min-height:220px">${esc(r.body||'')}</textarea></label>
   <div class="actions">${isNew?'':'<button class="btn danger" id="gD">刪除</button>'}<span class="spacer"></span><button class="btn" id="gC">取消</button><button class="btn primary" id="gS">儲存</button></div>`,s=>{
   $('#gC',s).onclick=closeSheet;if(!isNew)$('#gD',s).onclick=async()=>{if(confirm('刪除這段？')){await remove('guide',r.id);closeSheet();render()}};
-  $('#gS',s).onclick=async()=>{r.title=$('#gT',s).value.trim()||'未命名';r.body=$('#gB',s).value;if(isNew)r.id=uid();await upsert('guide',r);closeSheet();render()}})}
+  $('#gS',s).onclick=async()=>{r.tab=r.tab||undefined;r.title=$('#gT',s).value.trim()||'未命名';r.body=$('#gB',s).value;if(isNew)r.id=uid();await upsert('guide',r);closeSheet();render()}})}
 function editShop(x){const isNew=!x.id;const r={...x};
   sheet(`<h3>${isNew?'新增紀念品':'編輯紀念品'}</h3><label class="f"><span>品項</span><input id="sN" value="${esc(r.name||'')}"></label><label class="f"><span>哪裡買</span><input id="sW" value="${esc(r.where||'')}"></label><label class="f"><span>備註（送誰、數量）</span><input id="sO" value="${esc(r.note||'')}"></label>
   <div class="actions">${isNew?'':'<button class="btn danger" id="sD">刪除</button>'}<span class="spacer"></span><button class="btn" id="sC">取消</button><button class="btn primary" id="sS">儲存</button></div>`,s=>{
@@ -641,12 +648,20 @@ function viewSettings(v,t){
   <label class="f"><span>當地時區</span><input id="tTz" value="${esc(t.tz||'')}"></label>
   <label class="f"><span>說明（顯示在行程首頁的小字）</span><textarea id="tSum" style="min-height:60px">${esc(t.summary||'')}</textarea></label>
   <div class="row"><button class="btn" id="tSave">儲存</button><button class="btn" id="tCov">從相簿選封面</button>${(t.covers||[]).length>1?'<button class="btn" id="tSwap">換一張封面</button>':''}<button class="btn" id="tGen">📥 匯入資料</button></div></div>`:''}
-  <div class="card"><h3 style="margin-top:0">問 AI 用哪一個</h3><div class="seg" id="aiPick">${[['claude','Claude'],['chatgpt','ChatGPT'],['gemini','Gemini']].map(([k,n])=>`<button data-v="${k}" class="${(S.settings.ai||'claude')===k?'on':''}">${n}</button>`).join('')}</div>
+  <div class="card"><h3 style="margin-top:0">內建 AI（Claude API）</h3>
+  <p class="small muted" style="margin-top:0">填入 Claude API 金鑰後，「問 AI」、找景點、規劃路線都直接在 app 裡完成。Max 方案每月有 API 額度：到 Claude Console 把組織連結到你的方案，再建立金鑰。金鑰只存在這台裝置，不會同步到 GitHub。</p>
+  <label class="f"><span>API 金鑰</span><input id="kK" type="password" autocomplete="off" value="${esc(S.settings.apiKey||'')}" placeholder="sk-ant-…"></label>
+  <label class="f"><span>模型</span><select id="kM">${MODELS.map(([k,n])=>`<option value="${k}" ${(S.settings.model||'claude-sonnet-5-5')===k?'selected':''}>${n}</option>`).join('')}</select></label>
+  <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div></div>
+  <div class="card"><h3 style="margin-top:0">沒有金鑰時，問 AI 開哪一個</h3><div class="seg" id="aiPick">${[['claude','Claude'],['chatgpt','ChatGPT'],['gemini','Gemini']].map(([k,n])=>`<button data-v="${k}" class="${(S.settings.ai||'claude')===k?'on':''}">${n}</button>`).join('')}</div>
   <p class="small muted">不用登入資料：會打開你手機或電腦上已經登入的那個 AI，問題也會先複製好。</p></div>
   <div class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div class="card small muted">行旅 v1.3・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div class="card small muted">行旅 v1.4・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   $('#updBtn').onclick=checkUpdate;
+  $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;await DB.put('meta','settings',S.settings);toast('已儲存')};
+  $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
+    try{const a=await callClaude([{role:'user',content:'請只回覆「連線成功」四個字。'}],{max:20,search:false});toast('Claude 回覆：'+a)}catch(e){toast('失敗：'+e.message,4000)}finally{b.disabled=false;b.textContent='測試'}};
   $('#aiPick').onclick=async e=>{const b=e.target.closest('button');if(!b)return;S.settings.ai=b.dataset.v;await DB.put('meta','settings',S.settings);render()};
   $('#sSave').onclick=async()=>{Object.assign(S.settings,{owner:$('#sO').value.trim(),repo:$('#sR').value.trim()||'trip-data',token:$('#sK').value.trim()});await DB.put('meta','settings',S.settings);await syncAll(true);render()};
   $('#sSync').onclick=()=>syncAll(true);
@@ -665,37 +680,197 @@ function newTrip(){sheet(`<h3>新增行程</h3><label class="f"><span>名稱</sp
   <div class="actions"><span class="spacer"></span><button class="btn" id="nX">取消</button><button class="btn primary" id="nOk">建立</button></div>`,s=>{
   $('#nX',s).onclick=closeSheet;
   $('#nOk',s).onclick=async()=>{const title=$('#nT',s).value.trim();const st=$('#nS',s).value,en=$('#nE',s).value;if(!title||!st||!en){toast('名稱與日期必填');return}
-    const id=st.slice(0,7)+'-'+uid().slice(0,6);const t={id,title,type:$('#nY',s).value,city:$('#nC',s).value.trim(),start:st,end:en,tz:$('#nZ',s).value.trim()||'Asia/Taipei',homeTz:'Asia/Taipei',metaUpdatedAt:nowISO(),items:[],guide:[],shopping:[],people:[],notes:[],todos:[]};
+    const id=st.slice(0,7)+'-'+uid().slice(0,6);const t={id,title,type:$('#nY',s).value,city:$('#nC',s).value.trim(),start:st,end:en,tz:$('#nZ',s).value.trim()||'Asia/Taipei',homeTz:'Asia/Taipei',metaUpdatedAt:nowISO(),items:[],guide:[],shopping:[],people:[],notes:[],todos:[],spots:[],legs:[]};
     await saveTrip(t);closeSheet();openTrip(id)}})}
 function exportAll(){const data={app:'行旅',exportedAt:nowISO(),trips:Object.values(S.trips)};const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`行旅備份_${todayIn('Asia/Taipei')}.json`;document.body.appendChild(a);a.click();a.remove()}
 async function importFile(f){if(!f)return;try{const j=JSON.parse(await f.text());const list=j.trips||(j.id?[j]:[]);if(!list.length)throw new Error('檔案裡沒有行程');
   for(const t of list){const merged=mergeTrip(S.trips[t.id],t);await saveTrip(merged)}toast(`匯入 ${list.length} 個行程`);if(list.length===1)openTrip(list[0].id);else{S.screen='home';render()}}catch(e){toast('匯入失敗：'+e.message,3500)}}
 
 /* ----- 問 AI ----- */
-$('#aiBtn').onclick=()=>{const t=T();if(!t){toast('先建立行程');return}
-  sheet(`<h3>問 AI</h3><p class="small muted" style="margin-top:0">會把行程資料和你的問題一起複製，打開 ${AI_NAME[S.settings.ai||'claude']}（設定裡可以換）後貼上就能問。翻譯菜單、看路牌，可在 Claude 裡直接附照片。</p>
-  <label class="f"><span>問題</span><textarea id="aQ" placeholder="例如：明天早上 9 點要到醫院，幾點出門？附近有什麼可以吃早餐？"></textarea></label>
-  <div class="seg" id="aScope"><button data-v="day" class="on">附這一天</button><button data-v="all">附整趟</button><button data-v="none">不附</button></div>
-  <div class="actions"><span class="spacer"></span><button class="btn" id="aX">取消</button><button class="btn primary" id="aGo">複製並開啟 AI</button></div>`,s=>{
-  let scope='day';$('#aScope',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;scope=b.dataset.v;s.querySelectorAll('#aScope button').forEach(x=>x.classList.toggle('on',x===b))};
-  $('#aX',s).onclick=closeSheet;
-  $('#aGo',s).onclick=async()=>{const q=$('#aQ',s).value.trim();const txt=aiPrompt(t,scope,q);
-    await copyAndOpenAI(txt);closeSheet()}})};
+$('#aiBtn').onclick=()=>openAI();
 const AI_NAME={claude:'Claude',chatgpt:'ChatGPT',gemini:'Gemini'};
 async function copyAndOpenAI(txt){const ai=S.settings.ai||'claude';
   try{await navigator.clipboard.writeText(txt);toast(`已複製，到 ${AI_NAME[ai]} 貼上即可`)}catch(e){prompt('請複製以下內容',txt)}
   const enc=encodeURIComponent(txt);const short=enc.length<6000;
   const url=ai==='chatgpt'?'https://chatgpt.com/'+(short?'?q='+enc:''):ai==='gemini'?'https://gemini.google.com/app':'https://claude.ai/new'+(short?'?q='+enc:'');
   window.open(url,'_blank')}
-function aiPrompt(t,scope,q){
-  const nowL=partsIn(Date.now(),t.tz);
-  const lines=[`我正在出差（${t.title}，${t.city||''}）。現在當地時間 ${nowL.date} ${nowL.time}（${t.tz}）。請用繁體中文、簡短回答。`];
-  const fmt=i=>`- ${i.date} ${i.time||''}${i.end?'–'+i.end:''}［${(KIND[i.kind]||KIND.other).n}］${i.title}${i.place?'｜'+i.place:''}${i.detail?'｜'+i.detail.replace(/\n/g,' '):''}`;
-  if(scope!=='none'){const its=live(t.items).filter(i=>scope==='all'||i.date===(S.day||nowL.date)).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
-    if(its.length)lines.push('','行程：',...its.map(fmt));
-    if(scope==='all'){const h=live(t.items).find(i=>i.kind==='hotel');if(h)lines.push('','住宿：'+h.title+(h.place?'，'+h.place:''))}}
-  lines.push('','問題：'+(q||''));return lines.join('\n');
+
+/* ===================== 內建 AI（Claude API） ===================== */
+const MODELS=[['claude-sonnet-5-5','Sonnet（建議）'],['claude-haiku-5-5','Haiku（快、便宜）'],['claude-opus-5-5','Opus（最強、較慢）']];
+const SYS=`你是使用者出國時的隨身助理。用繁體中文、全形標點、平實簡短的口語回答，不要誇張用語。時間一律用當地時間。營業時間、班次、活動日期這類會變動的資訊，盡量用網路搜尋確認；查不到或不確定就直說，並提醒以官方公告為準。`;
+function hasKey(){return !!(S.settings.apiKey||'').trim()}
+async function callClaude(messages,{system=SYS,max=1600,search=true}={}){
+  if(!navigator.onLine)throw new Error('目前離線，連上網路才能問 AI');
+  const body={model:S.settings.model||'claude-sonnet-5-5',max_tokens:max,system,messages};
+  if(search)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:3}];
+  const go=async b=>{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)});
+    const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
+  let j;try{j=await go(body)}catch(e){if(body.tools&&e.status===400){delete body.tools;j=await go(body)}else if(e.status===401)throw new Error('API 金鑰不對，請到設定檢查');else throw e}
+  return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('').trim();
 }
+function parseJSONReply(txt){const m=txt.match(/```(?:json)?\s*([\s\S]*?)```/);let s=m?m[1]:txt;const a=s.indexOf('{'),b=s.lastIndexOf('}');if(a<0||b<0)throw new Error('AI 沒有回傳卡片格式');return JSON.parse(s.slice(a,b+1))}
+function tripContext(t,scope){
+  const nowL=partsIn(Date.now(),t.tz);
+  const lines=[`我正在${t.type==='家庭'?'旅行':'出差'}：${t.title}（${t.city||''}，${t.start}～${t.end}）。現在當地時間 ${nowL.date} ${nowL.time}（${t.tz}）。`];
+  const fmt=i=>`- ${i.date} ${i.time||''}${i.end?'–'+i.end:''}［${(KIND[i.kind]||KIND.other).n}］${i.title}${i.place?'｜'+i.place:''}`;
+  const h=live(t.items).find(i=>i.kind==='hotel');if(h)lines.push('住宿：'+h.title+(h.place?'，'+h.place:''));
+  if(scope!=='none'){const its=live(t.items).filter(i=>scope==='all'||i.date===(S.day||nowL.date)).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
+    if(its.length)lines.push('行程：',...its.map(fmt))}
+  return lines.join('\n');
+}
+function getPos(timeout=6000){return new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res(p.coords),()=>res(null),{enableHighAccuracy:true,timeout,maximumAge:60000})})}
+const PHRASES_ASK=['從我現在的位置怎麼去下一個行程？','這附近有什麼可以吃？','幫我翻譯這張照片','下雨了，附近有什麼室內的地方？','我有 2 小時空檔，可以去哪？','這句話用英文或瑞典文怎麼說：','這家店現在還開著嗎？','幫我寫一封會後感謝信給'];
+S.chat=[];
+function aiPrompt(t,scope,q){return tripContext(t,scope)+'\n\n問題：'+(q||'')}
+function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');return}
+  if(!hasKey())return legacyAI(prefill);
+  let imgs=[];let scope='day';let withPos=true;
+  sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><span class="small muted">${esc((MODELS.find(m=>m[0]===(S.settings.model||'claude-sonnet-5-5'))||['','Claude'])[1])}</span></div>
+  <div class="chatlog" id="cLog"></div>
+  <div class="chips" id="cChips">${PHRASES_ASK.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
+  <label class="f" style="margin-bottom:6px"><textarea id="cQ" style="min-height:70px" placeholder="想問什麼？">${esc(prefill)}</textarea></label>
+  <div class="row small"><button class="btn small" id="cCam">📷 拍照</button><button class="btn small" id="cPick">🖼 照片</button><span id="cImgs" class="muted"></span><span class="spacer"></span>
+  <label><input type="checkbox" id="cPos" checked> 附我的位置</label></div>
+  <div class="seg" id="cScope" style="margin-top:8px"><button data-v="day" class="on">附這一天</button><button data-v="all">附整趟</button><button data-v="none">不附行程</button></div>
+  <div class="actions"><button class="btn small" id="cNew">新對話</button><span class="spacer"></span><button class="btn" id="cX">關閉</button><button class="btn primary" id="cGo">送出</button></div>`,s=>{
+    const log=$('#cLog',s);
+    const draw=()=>{log.innerHTML=S.chat.map((m,i)=>m.role==='user'?`<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 張照片）</span>`:''}</div>`:`<div class="ca">${md(m.content)}<div class="links"><button data-savenote="${i}">存成紀錄</button></div></div>`).join('');log.scrollTop=log.scrollHeight;
+      log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.savenote];const q=S.chat[+b.dataset.savenote-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(t.tz),text:`問：${q?q.show:''}\n\n${m.content}`,photos:[]});toast('已存到紀錄')})};
+    draw();
+    $('#cChips',s).onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const q=$('#cQ',s);q.value=b.textContent;q.focus()};
+    $('#cScope',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;scope=b.dataset.v;s.querySelectorAll('#cScope button').forEach(x=>x.classList.toggle('on',x===b))};
+    const onFiles=async files=>{for(const f of files){const blob=await resizeImage(f,1200,.8);imgs.push(await blobToB64(blob))}$('#cImgs',s).textContent=imgs.length?`已附 ${imgs.length} 張`:''};
+    $('#cCam',s).onclick=()=>{const i=$('#camIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
+    $('#cPick',s).onclick=()=>{const i=$('#fileIn');i.value='';i.onchange=()=>onFiles([...i.files]);i.click()};
+    $('#cX',s).onclick=closeSheet;
+    $('#cNew',s).onclick=()=>{S.chat=[];draw()};
+    $('#cGo',s).onclick=async()=>{const q=$('#cQ',s).value.trim();if(!q&&!imgs.length)return;
+      const btn=$('#cGo',s);btn.disabled=true;btn.textContent='思考中…';
+      try{let ctx='';if(!S.chat.length)ctx=tripContext(t,scope)+'\n\n';
+        if($('#cPos',s).checked){const c=await getPos();if(c)ctx+=`我目前的位置大約在緯度 ${c.latitude.toFixed(5)}、經度 ${c.longitude.toFixed(5)}。\n`}
+        const content=[...imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})),{type:'text',text:ctx+q}];
+        S.chat.push({role:'user',content,show:q,nimg:imgs.length});draw();
+        const ans=await callClaude(S.chat.map(m=>({role:m.role,content:m.content})));
+        S.chat.push({role:'assistant',content:ans});$('#cQ',s).value='';imgs=[];$('#cImgs',s).textContent='';draw();
+      }catch(e){S.chat.pop();draw();toast(e.message,4000)}
+      finally{btn.disabled=false;btn.textContent='送出'}};
+  })}
+function legacyAI(prefill=''){const t=T();
+  sheet(`<h3>問 AI</h3><p class="small muted" style="margin-top:0">還沒設定 Claude API 金鑰，所以會把行程資料和問題一起複製，打開 ${AI_NAME[S.settings.ai||'claude']} 後貼上。到「設定」填入金鑰後，就能直接在 app 裡問。</p>
+  <div class="chips" id="aChips">${PHRASES_ASK.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
+  <label class="f"><span>問題</span><textarea id="aQ">${esc(prefill)}</textarea></label>
+  <div class="seg" id="aScope"><button data-v="day" class="on">附這一天</button><button data-v="all">附整趟</button><button data-v="none">不附</button></div>
+  <div class="actions"><span class="spacer"></span><button class="btn" id="aX">取消</button><button class="btn primary" id="aGo">複製並開啟 AI</button></div>`,s=>{
+  let scope='day';$('#aScope',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;scope=b.dataset.v;s.querySelectorAll('#aScope button').forEach(x=>x.classList.toggle('on',x===b))};
+  $('#aChips',s).onclick=e=>{const b=e.target.closest('.chip');if(b)$('#aQ',s).value=b.textContent};
+  $('#aX',s).onclick=closeSheet;
+  $('#aGo',s).onclick=async()=>{await copyAndOpenAI(aiPrompt(t,scope,$('#aQ',s).value.trim()));closeSheet()}})}
+
+/* ----- 景點 ----- */
+const SPOT_KIND={'景點':'city','活動':'city','美食':'food','購物':'city','夜間':'city'};
+const PHRASES_SPOT=['附近值得看的景點','這幾天的節慶和活動','2 小時能逛完的路線','下雨天的室內去處','在地美食和老店','買紀念品的地方','晚上可以去哪','醫療或科技相關的參觀點'];
+S.aiSpots=[];
+function spotCard(sp,ai,i){const when=[sp.when,sp.hours,sp.duration?'約 '+sp.duration:''].filter(Boolean).join('・');
+  return `<div class="card spot ${sp.planned?'planned':''}"><div class="row"><span class="tag">${esc(sp.kind||'景點')}</span><span class="nm">${esc(sp.name)}</span>${sp.planned?'<span class="small" style="color:var(--ok)">已排入行程</span>':''}</div>
+  ${when?`<div class="small muted" style="margin-top:3px">${esc(when)}</div>`:''}${sp.desc?`<div style="margin-top:5px">${esc(sp.desc)}</div>`:''}${sp.tips?`<div class="small" style="margin-top:4px;color:#555">💡 ${esc(sp.tips)}</div>`:''}
+  <div class="links">${ai?`<button data-spsave="${i}">☆ 收藏</button><button data-spadd-ai="${i}">＋ 加入行程</button>`:`<button data-spadd="${sp.id}">＋ 加入行程</button>`}${sp.place||sp.lat?`<a href="${mapLink(sp.lat?sp.lat+','+sp.lng:sp.place)}" target="_blank" rel="noopener">地圖</a>`:''}${ai?'':`<button data-spdel="${sp.id}">移除</button>`}</div></div>`}
+function viewSpots(v,t){
+  const spots=live(t.spots);const shop=live(t.shopping);const info=live(t.guide).filter(g=>g.tab!=='transport');
+  v.innerHTML=`<h2>景點與活動</h2>
+  <div class="card"><div class="small muted">${hasKey()?'問 AI 找景點和活動，結果會變成卡片，挑喜歡的收藏或直接排進行程。':'在「設定」填入 Claude API 金鑰後，可以直接在這裡問 AI 找景點。'}</div>
+  <div class="chips" id="spChips">${PHRASES_SPOT.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
+  <div class="row"><input id="spQ" class="inp" placeholder="或自己打，例如：週六上午、離飯店近的博物館" style="flex:1;min-width:0"><button class="btn primary" id="spGo">找</button></div></div>
+  ${S.aiSpots.length?`<div class="row"><h3>AI 建議</h3><span class="spacer"></span><button class="btn small" id="spClr">清除</button></div>${S.aiSpots.map((sp,i)=>spotCard(sp,true,i)).join('')}`:''}
+  <h3>收藏的景點與活動（${spots.length}）</h3>
+  ${spots.length?spots.map(sp=>spotCard(sp,false)).join(''):'<div class="muted small" style="margin-bottom:10px">還沒有收藏</div>'}
+  <div class="card"><div class="row"><h3 style="margin:0">紀念品清單</h3><span class="spacer"></span><button class="btn small" id="addShop">＋</button></div>
+  ${shop.length?shop.map(s=>`<label class="chk ${s.done?'done':''}"><input type="checkbox" data-s="${s.id}" ${s.done?'checked':''}><div class="grow"><div class="ti">${esc(s.name)}</div><div class="small muted">${esc([s.where,s.note].filter(Boolean).join('・'))}</div></div></label>`).join(''):'<div class="muted small">還沒有項目</div>'}</div>
+  <h3>城市資訊</h3>
+  ${info.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.title)}</h3><span class="spacer"></span><button class="btn small" data-g="${g.id}">編輯</button></div>${md(g.body)}</div>`).join('')}
+  <button class="btn" id="addGuide">＋ 新增一段說明</button>`;
+  const ask=async q=>{if(!hasKey()){openAI(q);return}const b=$('#spGo');b.disabled=true;b.textContent='找…';
+    try{const have=spots.map(x=>x.name).join('、');
+      const txt=await callClaude([{role:'user',content:`${tripContext(t,'all')}\n\n請幫我找：${q}\n\n只列出我在 ${t.start}～${t.end} 這段期間去得了（有開放、有舉行）的地方，5 到 8 個。${have?'已經收藏的不用再列：'+have+'。':''}用網路搜尋確認日期和營業時間。\n請只回覆 JSON：{"spots":[{"name":"名稱（可附原文）","kind":"景點｜活動｜美食｜購物｜夜間","desc":"一兩句說明","when":"舉行日期或適合的時段","hours":"營業時間","duration":"建議停留時間","place":"地址或地點","lat":緯度,"lng":經度,"tips":"實用提醒"}]}`}],{max:2500});
+      S.aiSpots=(parseJSONReply(txt).spots||[]);render()}
+    catch(e){toast(e.message,4000)}finally{const bb=$('#spGo');if(bb){bb.disabled=false;bb.textContent='找'}}};
+  $('#spChips').onclick=e=>{const b=e.target.closest('.chip');if(b)ask(b.textContent)};
+  $('#spGo').onclick=()=>{const q=$('#spQ').value.trim();if(q)ask(q)};
+  if($('#spClr'))$('#spClr').onclick=()=>{S.aiSpots=[];render()};
+  v.querySelectorAll('[data-spsave]').forEach(b=>b.onclick=async()=>{const sp={...S.aiSpots[+b.dataset.spsave],id:uid()};await upsert('spots',sp);S.aiSpots.splice(+b.dataset.spsave,1);toast('已收藏');render()});
+  v.querySelectorAll('[data-spadd-ai]').forEach(b=>b.onclick=async()=>{const sp={...S.aiSpots[+b.dataset.spaddAi],id:uid()};await upsert('spots',sp);S.aiSpots.splice(+b.dataset.spaddAi,1);addSpotToPlan(sp.id)});
+  v.querySelectorAll('[data-spadd]').forEach(b=>b.onclick=()=>addSpotToPlan(b.dataset.spadd));
+  v.querySelectorAll('[data-spdel]').forEach(b=>b.onclick=async()=>{if(confirm('移除這個收藏？')){await remove('spots',b.dataset.spdel);render()}});
+  v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
+  v.querySelectorAll('[data-s]').forEach(c=>c.onchange=async()=>{const s=t.shopping.find(x=>x.id===c.dataset.s);s.done=c.checked;await upsert('shopping',s);render()});
+  $('#addShop').onclick=()=>editShop({});
+  $('#addGuide').onclick=()=>editGuide({});
+}
+function addSpotToPlan(spotId){const t=T();const sp=t.spots.find(x=>x.id===spotId);if(!sp)return;
+  const days=tripDays(t);
+  sheet(`<h3>把「${esc(sp.name)}」排進行程</h3>
+  <div class="f2"><label class="f"><span>哪一天</span><select id="pD">${days.map(d=>{const l=dateLabel(d);return `<option value="${d}" ${d===S.day?'selected':''}>${l.md}（${l.wd}）${esc((t.dayNotes||{})[d]||'')}</option>`}).join('')}</select></label>
+  <label class="f"><span>幾點</span><input id="pT" type="time" value="14:00"></label></div>
+  <p class="small muted" style="margin-top:0">排好後可以到「地圖」那天規劃路線，看怎麼走、走多久。</p>
+  <div class="actions"><span class="spacer"></span><button class="btn" id="pX">取消</button><button class="btn primary" id="pOk">加入</button></div>`,s=>{
+  $('#pX',s).onclick=closeSheet;
+  $('#pOk',s).onclick=async()=>{const it={id:uid(),date:$('#pD',s).value,time:$('#pT',s).value,kind:SPOT_KIND[sp.kind]||'city',title:sp.name,place:sp.place||'',detail:[sp.desc,sp.hours?'營業：'+sp.hours:'',sp.tips].filter(Boolean).join('\n'),lat:sp.lat||undefined,lng:sp.lng||undefined,spotId:sp.id};
+    await upsert('items',it);sp.planned=true;await upsert('spots',sp);closeSheet();S.day=it.date;toast('已加入行程');render()}})}
+
+/* ----- 交通 ----- */
+const PHRASES_TR=['從飯店到機場最穩的方式','電車和公車的票怎麼買最划算','計程車怎麼叫、大概多少錢','渡輪怎麼搭、可以去哪','現在這個時間還有車嗎？'];
+function viewTransport(v,t){
+  const info=live(t.guide).filter(g=>g.tab==='transport');const days=tripDays(t);
+  v.innerHTML=`<h2>交通</h2>
+  <div class="card"><h3 style="margin-top:0">每天的路線</h3><p class="small muted" style="margin-top:0">按「規劃」會在地圖上依時間串起那天的地點，每一段可以選步行、大眾運輸、計程車或渡輪，也可以請 AI 建議，確定後存進行程。</p>
+  ${days.map(d=>{const l=dateLabel(d);const n=live(t.items).filter(i=>i.date===d&&i.lat).length;const saved=dayLegs(t,d).filter(x=>x.saved).length;
+    return `<div class="chk"><div class="grow"><b>${l.md}（${l.wd}）</b> <span class="small muted">${esc((t.dayNotes||{})[d]||'')}・${n} 個地點${saved?`・已規劃 ${saved} 段`:''}</span></div><button class="btn small" data-route="${d}" ${n<2?'disabled':''}>規劃</button></div>`}).join('')}</div>
+  <div class="chips" id="trChips">${PHRASES_TR.map(p=>`<button class="chip">${esc(p)}</button>`).join('')}</div>
+  ${info.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.title)}</h3><span class="spacer"></span><button class="btn small" data-g="${g.id}">編輯</button></div>${md(g.body)}</div>`).join('')}
+  <button class="btn" id="addTr">＋ 新增一段交通說明</button>`;
+  v.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>{S.mapDay=b.dataset.route;S.tab='map';render();window.scrollTo(0,0)});
+  $('#trChips').onclick=e=>{const b=e.target.closest('.chip');if(b)openAI(b.textContent)};
+  v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
+  $('#addTr').onclick=()=>editGuide({tab:'transport'});
+}
+
+/* ----- 路線 ----- */
+const MODE={walk:{n:'步行',ic:'🚶',c:'#1d7a46',gm:'walking'},transit:{n:'大眾運輸',ic:'🚋',c:'#1f5fbf',gm:'transit'},taxi:{n:'計程車',ic:'🚕',c:'#b4541a',gm:'driving'},ferry:{n:'渡輪',ic:'⛴',c:'#0e7490',gm:'transit'}};
+function hav(a,b){const R=6371,r=Math.PI/180;const dLa=(b.lat-a.lat)*r,dLo=(b.lng-a.lng)*r;const x=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function estMin(km,m){return Math.max(1,Math.round(m==='walk'?km*1.25/4.8*60:m==='transit'?6+km*1.3/20*60:m==='taxi'?4+km*1.35/30*60:10+km/15*60))}
+function defMode(km){return km<=1.6?'walk':km<=30?'transit':'taxi'}
+function dayStops(t,d){return live(t.items).filter(i=>i.date===d&&i.lat&&i.lng).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'))}
+S.routeDraft={};
+function dayLegs(t,d){const st=dayStops(t,d);const out=[];
+  for(let i=0;i<st.length-1;i++){const a=st[i],b=st[i+1];const id=a.id+'>'+b.id;const km=hav(a,b);
+    const saved=live(t.legs).find(x=>x.id===id);const draft=(S.routeDraft[d]||{})[id];const base=draft||saved||{};
+    const mode=base.mode||defMode(km);
+    out.push({id,from:a,to:b,km,mode,minutes:base.minutes&&base.mode===mode?base.minutes:estMin(km,mode),line:base.mode===mode?(base.line||''):'',note:base.mode===mode?(base.note||''):'',saved:!!saved&&!draft,ai:!!base.ai})}
+  return out}
+function legLink(l){return `https://www.google.com/maps/dir/?api=1&origin=${l.from.lat},${l.from.lng}&destination=${l.to.lat},${l.to.lng}&travelmode=${MODE[l.mode].gm}`}
+function routePanel(t,d){const legs=dayLegs(t,d);if(!legs.length)return '<p class="small muted">這天有座標的地點不到兩個，沒有路線可排。</p>';
+  const tot=legs.reduce((s,l)=>s+l.minutes,0);const dirty=Object.keys(S.routeDraft[d]||{}).length;
+  return `<div class="row" style="margin:10px 0 4px"><b>路線</b><span class="small muted">共 ${legs.length} 段・交通約 ${tot} 分</span><span class="spacer"></span><button class="btn small" id="rAI">🤖 AI 建議</button><button class="btn small primary" id="rSave">${dirty?'存進行程':'已存'}</button></div>
+  ${legs.map((l,i)=>`<div class="leg-card"><div class="small"><b>${i+1}→${i+2}</b>　${esc(l.from.title)} → ${esc(l.to.title)}</div>
+   <div class="seg small" style="margin:5px 0">${Object.entries(MODE).map(([k,m])=>`<button data-leg="${l.id}" data-mode="${k}" class="${l.mode===k?'on':''}">${m.ic} ${m.n}</button>`).join('')}</div>
+   <div class="small">${MODE[l.mode].ic} 約 ${l.minutes} 分・直線 ${l.km<1?Math.round(l.km*1000)+' m':l.km.toFixed(1)+' km'}${l.line?'・'+esc(l.line):''}${l.ai?' <span class="muted">（AI）</span>':''}${l.saved?' <span style="color:var(--ok)">✓</span>':''}</div>
+   ${l.note?`<div class="small muted">${esc(l.note)}</div>`:''}<div class="links"><a href="${legLink(l)}" target="_blank" rel="noopener">Google 地圖導航</a></div></div>`).join('')}
+  <p class="small muted">時間是估算；實際班次、路線以 Google 地圖或 Västtrafik 為準。順序依行程時間，要調整順序就改那個行程的時間。</p>`}
+function bindRoute(t,d){
+  document.querySelectorAll('[data-leg]').forEach(b=>b.onclick=()=>{const l=dayLegs(t,d).find(x=>x.id===b.dataset.leg);S.routeDraft[d]=S.routeDraft[d]||{};
+    S.routeDraft[d][l.id]={mode:b.dataset.mode,minutes:estMin(l.km,b.dataset.mode)};render()});
+  const sv=$('#rSave');if(sv)sv.onclick=async()=>{const legs=dayLegs(t,d);for(const l of legs){const ex=(t.legs||[]).find(x=>x.id===l.id)||{};
+      await upsert('legs',{...ex,id:l.id,from:l.from.id,to:l.to.id,date:d,mode:l.mode,minutes:l.minutes,km:+l.km.toFixed(2),line:l.line||'',note:l.note||'',ai:l.ai||false,deleted:false})}
+    delete S.routeDraft[d];toast('路線已存進行程');render()};
+  const ai=$('#rAI');if(ai)ai.onclick=async()=>{if(!hasKey()){toast('要先在設定填 Claude API 金鑰');return}ai.disabled=true;ai.textContent='思考中…';
+    try{const st=dayStops(t,d);const txt=await callClaude([{role:'user',content:`${tripContext(t,'none')}\n\n這是 ${d} 的行程地點，依時間順序：\n${st.map(s=>`- id=${s.id}｜${s.time||''}｜${s.title}｜${s.place||''}｜${s.lat},${s.lng}`).join('\n')}\n\n請建議每一段（相鄰兩個地點）最適合的交通方式，考慮當地天氣、天黑時間、距離與大眾運輸路線（電車號碼、站名）。mode 只能是 walk、transit、taxi、ferry。\n請只回覆 JSON：{"legs":[{"from":"id","to":"id","mode":"walk","minutes":12,"line":"例如 7 號電車 Drottningtorget → Sahlgrenska Huvudentré","note":"一句提醒"}]}`}],{max:2000});
+      const j=parseJSONReply(txt);S.routeDraft[d]=S.routeDraft[d]||{};
+      (j.legs||[]).forEach(l=>{if(MODE[l.mode])S.routeDraft[d][l.from+'>'+l.to]={mode:l.mode,minutes:+l.minutes||undefined,line:l.line||'',note:l.note||'',ai:true}});render();toast('AI 已建議，確認後按「存進行程」')}
+    catch(e){toast(e.message,4000)}finally{const a2=$('#rAI');if(a2){a2.disabled=false;a2.textContent='🤖 AI 建議'}}};
+}
+function legRowHTML(t,a,b){if(!(a.lat&&b.lat))return '';const id=a.id+'>'+b.id;const l=live(t.legs).find(x=>x.id===id);
+  if(l&&MODE[l.mode])return `<div class="leg" data-goroute="${a.date}">${MODE[l.mode].ic} ${MODE[l.mode].n} 約 ${l.minutes} 分${l.line?'・'+esc(l.line):''}</div>`;
+  return `<div class="leg pending" data-goroute="${a.date}">⋯ 交通還沒規劃</div>`}
+
 
 /* ===================== 用資料產生行程 ===================== */
 const SCHEMA_TXT=`請只回覆一個 JSON（放在 \`\`\`json 區塊裡），格式如下，沒有的欄位就省略：
@@ -705,6 +880,7 @@ const SCHEMA_TXT=`請只回覆一個 JSON（放在 \`\`\`json 區塊裡），格
  "people": [{"name":"姓名","org":"單位","role":"職稱","background":"背景","topics":"這次想談","asks":"想請對方幫忙"}],
  "guide": [{"title":"段落標題","body":"內容，可用「- 」開頭列點"}],
  "shopping": [{"name":"品項","where":"哪裡買"}],
+ "spots": [{"name":"景點或活動","kind":"景點｜活動｜美食｜購物｜夜間","desc":"說明","when":"日期或時段","hours":"營業時間","place":"地點","lat":緯度,"lng":經度,"tips":"提醒"}],
  "todos": [{"text":"要做的事","due":"YYYY-MM-DD"}]
 }
 規則：時間一律用當地時間；跨日航班的抵達另外寫在 detail；已經存在的項目不要重複；用繁體中文、平實的語氣。`;
@@ -729,7 +905,7 @@ async function applyGen(txt,tripId){
     t={id,title:tr.title||'新行程',type:tr.type==='家庭'?'家庭':'公務',city:tr.city||'',start:tr.start,end:tr.end,tz:tr.tz||'Asia/Taipei',homeTz:'Asia/Taipei',summary:tr.summary||'',metaUpdatedAt:nowISO(),items:[],guide:[],shopping:[],people:[],notes:[],todos:[]}}
   else if(j.trip){const tr=j.trip;['summary','city'].forEach(k=>{if(tr[k]&&!t[k])t[k]=tr[k]});t.metaUpdatedAt=nowISO()}
   let n=0;
-  for(const c of ['items','people','guide','shopping','todos']){for(const r of (j[c]||[])){const rec={...r,id:r.id||uid(),updatedAt:nowISO()};if(c==='todos')rec.done=!!rec.done;if(c==='shopping')rec.done=!!rec.done;t[c]=t[c]||[];const i=t[c].findIndex(x=>x.id===rec.id);if(i<0)t[c].push(rec);else t[c][i]=rec;n++}}
+  for(const c of ['items','people','guide','shopping','todos','spots']){for(const r of (j[c]||[])){const rec={...r,id:r.id||uid(),updatedAt:nowISO()};if(c==='todos')rec.done=!!rec.done;if(c==='shopping')rec.done=!!rec.done;t[c]=t[c]||[];const i=t[c].findIndex(x=>x.id===rec.id);if(i<0)t[c].push(rec);else t[c][i]=rec;n++}}
   await saveTrip(t);
   if(!tripId){await openTrip(t.id)}
   return `已加入 ${n} 筆`;
