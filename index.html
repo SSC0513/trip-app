@@ -351,7 +351,7 @@ const DB={db:null,
 
 /* ===================== 狀態 ===================== */
 const S={screen:'home',trips:{},cur:null,tab:'overview',day:null,settings:{owner:'SSC0513',repo:'trip-data',token:'',branch:'main'},dirty:{},syncing:false,lastSync:null,peopleOpen:{},noteFilter:'all'};
-const COLL=['items','guide','shopping','people','notes','todos','spots','legs','tickets','checklist','orgs','chats'];
+const COLL=['items','guide','shopping','people','notes','todos','spots','legs','tickets','checklist','orgs','chats','alertlog'];
 function T(){return S.trips[S.cur]}
 function live(arr){return (arr||[]).filter(x=>!x.deleted)}
 async function saveTrip(t,markDirty=true){
@@ -633,6 +633,8 @@ function viewOverview(v,t){
   ${sec('wx','天氣','<span id="wxSum"></span>')}<div id="wxBox"></div></details>
   ${sec('alerts','最新狀況',t.alerts&&t.alerts.at?'上次查詢 '+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'還沒查過')}<div class="small muted">罷工與交通、天候警報、當地重大新聞；36 小時內要搭的航班會順便更新動態。</div>
    <div class="aiout" id="alOut">${t.alerts&&t.alerts.text?md(t.alerts.text):''}</div>${nf&&(t.flightStatus||{})[nf.id]?`<div class="small" style="margin-top:6px"><b>${flightNo(nf).code}</b>：${esc((t.flightStatus[nf.id].text||'').replace(/[*#]/g,'').split('\n')[0])}</div>`:''}
+   ${(()=>{const fmt=x=>new Date(x).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});const hist=live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(1);
+     return (t.alerts&&t.alerts.text?`<div class="links"><button id="alKeep">存到雜記</button><button id="alAsk">接著問 AI</button></div>`:'')+(hist.length?`<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">之前查過的（${hist.length} 次）</summary>${hist.map(h=>`<details style="border-top:1px solid var(--line);padding:6px 0"><summary class="small" style="cursor:pointer">${fmt(h.at)}　<span class="muted">${esc(h.text.replace(/[*#\n]+/g,' ').slice(0,40))}…</span></summary>${md(h.text)}</details>`).join('')}</details>`:'')})()}
    <div class="links"><button id="alGo">🤖 查最新狀況</button><a href="https://www.vasttrafik.se/" target="_blank" rel="noopener">Västtrafik</a><a href="https://www.krisinformation.se/en" target="_blank" rel="noopener">Krisinformation</a><a href="https://www.smhi.se/" target="_blank" rel="noopener">SMHI 氣象</a><a href="https://www.swedavia.com/landvetter/" target="_blank" rel="noopener">蘭德維特機場</a><a href="https://www.schiphol.nl/en/" target="_blank" rel="noopener">史基浦機場</a></div></details>
   ${sec('city','認識這個城市',city.length+' 段')}${city.map(g=>`<details class="card"><summary>${esc(g.title)}</summary>${md(g.body)}<div class="links"><button data-g="${g.id}">編輯</button></div></details>`).join('')||'<div class="muted small">還沒有城市簡介。</div>'}</details>
   ${!ended&&today===t.end?reviewCard(t):''}
@@ -644,10 +646,13 @@ function viewOverview(v,t){
   $('#ovEdit').onclick=()=>goTab('settings');
   v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
   autoFlightCheck(t);
+  if($('#alKeep'))$('#alKeep').onclick=async()=>{const d=new Date(t.alerts.at);await upsert('tickets',{id:uid(),kind:'雜記',title:`最新狀況（${d.getMonth()+1}/${d.getDate()} 查）`,note:t.alerts.text.replace(/\*\*/g,''),photos:[],date:today,at:nowISO()});toast('已存到「雜記」')};
+  if($('#alAsk'))$('#alAsk').onclick=()=>{S.chat=[{role:'user',content:'幫我查這趟行程的最新狀況。',show:'查最新狀況'},{role:'assistant',content:t.alerts.text}];S.chatId=null;S.chatAt=null;openAI()};
   $('#alGo').onclick=async()=>{const trans=live(t.items).filter(i=>['transport','pickup'].includes(i.kind)&&i.date>=today).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||''))).map(i=>`${i.date} ${i.time||''} ${i.title}${i.place?'（'+i.place+'）':''}`);
     const soon=flights.filter(f=>{const d=itemUTC(t,f)-Date.now();return d>-3600e3&&d<36*3600e3});
     aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。今天是 ${today}。\n我的航班：${flights.filter(f=>f.date>=today).map(f=>flightNo(f).code+' '+f.date+' '+(f.time||'')).join('、')||'無'}\n我排定的其他交通（火車、渡輪、巴士、接送）：\n${trans.map(x=>'- '+x).join('\n')||'無'}\n\n請上網查，然後照下面四段回覆，每段兩三點，每點附日期和來源網站名稱：\n**交通與罷工**：當地和轉機機場有沒有罷工、大眾運輸停駛或改道、機場延誤；我上面排定的那些交通有沒有受影響。\n**天候**：有沒有警報（風、雪、結冰）。\n**當地重大新聞**：這幾天哥德堡或瑞典有什麼大事、大型活動、抗議或治安事件，會影響行程或值得知道的。\n**出門前看**：一句話，該看哪個官方網站。\n哪一段確定沒查到就寫「沒查到相關消息」，不要省略那一段。用繁體中文、全形標點。`,
-      {max:1800,onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);const sm=document.querySelector('[data-ov="alerts"] .sm');if(sm)sm.textContent='剛剛查過';
+      {max:1800,onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
+        for(const old of live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(10))await remove('alertlog',old.id);const sm=document.querySelector('[data-ov="alerts"] .sm');if(sm)sm.textContent='剛剛查過';
         if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else toast('最新狀況查好了')}})};
   bindReview(v,t);
 }
@@ -1090,7 +1095,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.12.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.13・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
