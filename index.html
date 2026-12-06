@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>行旅</title>
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -275,6 +275,23 @@ details.card[open]>summary::after{content:'▴'}
 .review dt{font-weight:600;margin-top:10px;font-size:14px}
 .review dd{margin:3px 0 0;white-space:pre-wrap;font-family:"Songti TC","Noto Serif TC",Georgia,serif;font-size:15.5px;line-height:1.75}
 .dnlab{width:auto!important;height:auto!important;white-space:nowrap;background:rgba(255,255,255,.94);border-radius:6px;padding:2px 7px;font-size:12px;line-height:1.3;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:none}.dnlab b{display:block;font-weight:600}.dnlab span{display:block;font-size:10px;color:#6b7480}
+/* v1.22 緊湊版 */
+html,body{font-size:14px;line-height:1.5}
+h2{font-size:16px;margin:4px 0 8px}h3{font-size:14.5px;margin:12px 0 5px}
+.small{font-size:12.5px}
+.card{padding:10px 12px;margin:0 0 8px}
+.btn{padding:6px 11px;border-radius:9px}.btn.small{padding:3px 8px;font-size:12.5px}
+.sheet{padding:12px 14px calc(14px + var(--safe-b))}.sheet h3{font-size:16px;margin:0 0 8px}
+.f{margin:0 0 8px}.f>span{font-size:12px;margin-bottom:2px}
+.f input,.f select,.f textarea,.inp{font-size:14px;padding:6px 9px;border-radius:8px;line-height:1.4}
+.f input[type=date],.f input[type=time]{min-height:34px}
+.f textarea{min-height:150px;font-size:13.5px;line-height:1.55}
+.f2{gap:8px}
+.aibar{padding:4px 6px;border-radius:10px}.aibar input{font-size:14px}.aibar .btn{padding:4px 7px}
+.cbar textarea{font-size:14.5px;padding:7px 9px}
+.htitle{font-size:15px}.tripcard .tt{font-size:16px}.person .pn{font-size:15px}.tcol .t{font-size:14.5px}
+.entry .tx{font-size:15.5px;line-height:1.8}.journal{font-size:16.5px;line-height:1.8}.review dd{font-size:14.5px}
+.fab{font-size:14px;padding:11px 16px}
 </style>
 </head>
 <body>
@@ -1175,7 +1192,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.21・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.22・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1661,7 +1678,8 @@ async function checkUpdate(){
 
 /* ===================== 彈窗 ===================== */
 let sheetEl=null;
-function sheet(html,bind){closeSheet();const bg=document.createElement('div');bg.className='sheet-bg';bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)closeSheet()};document.body.appendChild(bg);sheetEl=bg;bind&&bind(bg.firstElementChild);const f=bg.querySelector('input,textarea');if(f&&window.innerWidth>700)f.focus();try{aiAssistBar(bg.firstElementChild)}catch(e){console.error(e)}}
+function sheet(html,bind){closeSheet();const bg=document.createElement('div');bg.className='sheet-bg';bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)closeSheet()};document.body.appendChild(bg);sheetEl=bg;bind&&bind(bg.firstElementChild);const f=bg.querySelector('input,textarea');if(f&&window.innerWidth>700)f.focus();try{aiAssistBar(bg.firstElementChild)}catch(e){console.error(e)}
+  bg.querySelectorAll('.f textarea').forEach(ta=>{const g=()=>{ta.style.height='auto';ta.style.height=Math.min(Math.max(ta.scrollHeight+2,150),Math.round(innerHeight*.5))+'px'};ta.addEventListener('input',g);ta.addEventListener('change',g);setTimeout(g,30)})}
 async function fileToBlock(f){
   if(f.type.startsWith('image/')||/\.(heic|heif)$/i.test(f.name)){const blob=await resizeImage(f,1400,.82);return {type:'image',source:{type:'base64',media_type:'image/jpeg',data:await blobToB64(blob)}}}
   if(f.type==='application/pdf'){if(f.size>8e6)throw new Error('PDF 太大（上限 8 MB）');return {type:'document',source:{type:'base64',media_type:'application/pdf',data:await blobToB64(f)}}}
