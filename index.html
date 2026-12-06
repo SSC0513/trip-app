@@ -590,10 +590,11 @@ function autoFlightCheck(t){if(!t||!hasKey()||!navigator.onLine)return;const now
   live(t.items).filter(i=>i.kind==='flight'&&i.time&&flightNo(i)).forEach(f=>{const dep=itemUTC(t,f);const dt=dep-now;if(dt>3*3600e3||dt<-20*60e3)return;
     const last=((t.flightStatus||{})[f.id]||{}).at;const lm=last?Date.parse(last):0;
     if(lm<dep-3*3600e3||(dt<=3600e3&&lm<dep-3600e3))checkFlight(t,f,true)})}
-function aiInline(el,prompt,{heavy=false,max=900,onDone}={}){
+function aiInline(el,prompt,{heavy=false,max=900,onDone,wait}={}){
   if(!hasKey()){openAI(prompt);return}
-  el.innerHTML='<span class="small muted">查詢中…（會上網找最新資料，約 10–30 秒）</span>';
-  callClaude([{role:'user',content:prompt}],{heavy,max}).then(a=>{el.innerHTML=md(a);onDone&&onDone(a)}).catch(e=>{el.innerHTML='<span class="small" style="color:#b3261e">'+esc(e.message)+'</span>'})}
+  const t0=Date.now();el.innerHTML=`<span class="small muted">${wait||'查詢中…（會上網找最新資料，約 10–30 秒）'} <span class="tmr"></span></span>`;
+  const tm=setInterval(()=>{const x=el.querySelector('.tmr');if(x)x.textContent=`已 ${Math.round((Date.now()-t0)/1000)} 秒`;else clearInterval(tm)},1000);
+  callClaude([{role:'user',content:prompt}],{heavy,max}).then(a=>{clearInterval(tm);el.innerHTML=md(a);onDone&&onDone(a)}).catch(e=>{clearInterval(tm);el.innerHTML='<span class="small" style="color:#b3261e">沒查成：'+esc(e.message)+'</span>'})}
 const DEFAULT_CHECK=['護照（效期 6 個月以上）','電子機票、訂房確認','旅遊平安險／海外醫療','信用卡兩張、手機 Apple Pay','網路：eSIM 或漫遊','轉接頭、行動電源（隨身帶，不能托運）','常用藥','當地交通 app','出發前打開行旅，把地圖滑過一遍（離線可看）'];
 function goTab(k){S.tab=k;if(k!=='settings'){const u=S.settings.tabUse=S.settings.tabUse||{};u[k]=(u[k]||0)+1;DB.put('meta','settings',S.settings)}location.hash='t='+encodeURIComponent(S.cur)+'&'+k;render();window.scrollTo(0,0)}
 function tripFlights(t){return live(t.items).filter(i=>i.kind==='flight'&&flightNo(i)).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||'')))}
@@ -608,6 +609,7 @@ function viewOverview(v,t){
   const nowMs=Date.now();const upcoming=live(t.items).filter(i=>i.time&&itemUTC(t,i)>nowMs).sort((x,y)=>itemUTC(t,x)-itemUTC(t,y))[0];
   const inTxt=ms=>{const m=Math.round(ms/60000);return m<60?m+' 分鐘後':m<1440?Math.floor(m/60)+' 小時 '+(m%60)+' 分後':Math.floor(m/1440)+' 天 '+Math.floor(m%1440/60)+' 小時後'};
   const nf=flights.find(f=>itemUTC(t,f)>nowMs-20*60000);
+  const alOK=!!(t.alerts&&t.alerts.text&&t.alerts.text.length>=80);
   const sec=(k,title,sum)=>`<details class="card ovsec" data-ov="${k}" ${S.ovOpen[k]?'open':''}><summary>${title}<span class="sm">${sum}</span></summary>`;
   const during=today>=t.start&&today<=t.end;const rows=[];const fmtD=d=>{const l=dateLabel(d);return `${l.md}（${l.wd}）`};
   const ckLeft=ck.filter(x=>!x.done);const ckMust=ckLeft.filter(x=>x.must);
@@ -631,10 +633,10 @@ function viewOverview(v,t){
   ${ended?reviewCard(t):''}
   ${rows.length?`<div class="card stat">${rows.map(([k,ic,n,head,subs,warn])=>`<div class="strow ${warn?'warn':''}" data-go="${k}"><span class="ic">${ic}</span><div class="grow"><div><b>${n}</b>${head?`　<span class="hd2">${esc(head)}</span>`:''}</div>${(subs||[]).map(x=>`<div class="sb">・${esc(x)}</div>`).join('')}</div><span class="muted">›</span></div>`).join('')}</div>`:''}
   ${sec('wx','天氣','<span id="wxSum"></span>')}<div id="wxBox"></div></details>
-  ${sec('alerts','最新狀況',t.alerts&&t.alerts.at?'上次查詢 '+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'還沒查過')}<div class="small muted">罷工與交通、天候警報、當地重大新聞；36 小時內要搭的航班會順便更新動態。</div>
-   <div class="aiout" id="alOut">${t.alerts&&t.alerts.text?md(t.alerts.text):''}</div>${nf&&(t.flightStatus||{})[nf.id]?`<div class="small" style="margin-top:6px"><b>${flightNo(nf).code}</b>：${esc((t.flightStatus[nf.id].text||'').replace(/[*#]/g,'').split('\n')[0])}</div>`:''}
+  ${sec('alerts','最新狀況',!alOK?(t.alerts&&t.alerts.text?'上次沒查完，請重查':'還沒查過'):'✓ 查完・'+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))}<div class="small muted">罷工與交通、天候警報、當地重大新聞；36 小時內要搭的航班會順便更新動態。</div>
+   <div class="aiout" id="alOut">${alOK?`<div class="small" style="color:var(--ok);margin-bottom:4px">✓ 查完了・${new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>`+md(t.alerts.text):(t.alerts&&t.alerts.text?'<div class="small" style="color:var(--warn)">上一次沒有查完（只收到開場白）。請按下面的「查最新狀況」再查一次。</div>':'<div class="small muted">還沒查過。</div>')}</div>${nf&&(t.flightStatus||{})[nf.id]?`<div class="small" style="margin-top:6px"><b>${flightNo(nf).code}</b>：${esc((t.flightStatus[nf.id].text||'').replace(/[*#]/g,'').split('\n')[0])}</div>`:''}
    ${(()=>{const fmt=x=>new Date(x).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});const hist=live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(1);
-     return (t.alerts&&t.alerts.text?`<div class="links"><button id="alKeep">存到雜記</button><button id="alAsk">接著問 AI</button></div>`:'')+(hist.length?`<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">之前查過的（${hist.length} 次）</summary>${hist.map(h=>`<details style="border-top:1px solid var(--line);padding:6px 0"><summary class="small" style="cursor:pointer">${fmt(h.at)}　<span class="muted">${esc(h.text.replace(/[*#\n]+/g,' ').slice(0,40))}…</span></summary>${md(h.text)}</details>`).join('')}</details>`:'')})()}
+     return (alOK?`<div class="links"><button id="alKeep">存到雜記</button><button id="alAsk">接著問 AI</button></div>`:'')+(hist.length?`<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">之前查過的（${hist.length} 次）</summary>${hist.map(h=>`<details style="border-top:1px solid var(--line);padding:6px 0"><summary class="small" style="cursor:pointer">${fmt(h.at)}　<span class="muted">${esc(h.text.replace(/[*#\n]+/g,' ').slice(0,40))}…</span></summary>${md(h.text)}</details>`).join('')}</details>`:'')})()}
    <div class="links"><button id="alGo">🤖 查最新狀況</button><a href="https://www.vasttrafik.se/" target="_blank" rel="noopener">Västtrafik</a><a href="https://www.krisinformation.se/en" target="_blank" rel="noopener">Krisinformation</a><a href="https://www.smhi.se/" target="_blank" rel="noopener">SMHI 氣象</a><a href="https://www.swedavia.com/landvetter/" target="_blank" rel="noopener">蘭德維特機場</a><a href="https://www.schiphol.nl/en/" target="_blank" rel="noopener">史基浦機場</a></div></details>
   ${sec('city','認識這個城市',city.length+' 段')}${city.map(g=>`<details class="card"><summary>${esc(g.title)}</summary>${md(g.body)}<div class="links"><button data-g="${g.id}">編輯</button></div></details>`).join('')||'<div class="muted small">還沒有城市簡介。</div>'}</details>
   ${!ended&&today===t.end?reviewCard(t):''}
@@ -651,9 +653,10 @@ function viewOverview(v,t){
   $('#alGo').onclick=async()=>{const trans=live(t.items).filter(i=>['transport','pickup'].includes(i.kind)&&i.date>=today).sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||''))).map(i=>`${i.date} ${i.time||''} ${i.title}${i.place?'（'+i.place+'）':''}`);
     const soon=flights.filter(f=>{const d=itemUTC(t,f)-Date.now();return d>-3600e3&&d<36*3600e3});
     aiInline($('#alOut'),`我${t.start}～${t.end}在 ${t.city||'當地'}（${t.title}）。今天是 ${today}。\n我的航班：${flights.filter(f=>f.date>=today).map(f=>flightNo(f).code+' '+f.date+' '+(f.time||'')).join('、')||'無'}\n我排定的其他交通（火車、渡輪、巴士、接送）：\n${trans.map(x=>'- '+x).join('\n')||'無'}\n\n請上網查，然後照下面四段回覆，每段兩三點，每點附日期和來源網站名稱：\n**交通與罷工**：當地和轉機機場有沒有罷工、大眾運輸停駛或改道、機場延誤；我上面排定的那些交通有沒有受影響。\n**天候**：有沒有警報（風、雪、結冰）。\n**當地重大新聞**：這幾天哥德堡或瑞典有什麼大事、大型活動、抗議或治安事件，會影響行程或值得知道的。\n**出門前看**：一句話，該看哪個官方網站。\n哪一段確定沒查到就寫「沒查到相關消息」，不要省略那一段。用繁體中文、全形標點。`,
-      {max:1800,onDone:async a=>{t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
-        for(const old of live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(10))await remove('alertlog',old.id);const sm=document.querySelector('[data-ov="alerts"] .sm');if(sm)sm.textContent='剛剛查過';
-        if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else toast('最新狀況查好了')}})};
+      {max:2000,heavy:true,wait:'🔎 正在上網查交通、天候和新聞，大約 20–40 秒，查完會顯示在這裡…',onDone:async a=>{if(a.replace(/（這次沒辦法上網查[^）]*）/,'').trim().length<80){$('#alOut').innerHTML='<div class="small" style="color:var(--warn)">這次沒有查到完整結果，請再按一次。還是不行的話，改用右上角「問 AI」直接問。</div>';return}
+        t.alerts={text:a,at:nowISO()};bumpMeta(t);await saveTrip(t);await upsert('alertlog',{id:uid(),at:t.alerts.at,text:a});
+        for(const old of live(t.alertlog).sort((x,y)=>y.at.localeCompare(x.at)).slice(10))await remove('alertlog',old.id);S.ovOpen.alerts=true;
+        if(soon.length){toast(`狀況查好了，順便更新 ${soon.length} 班航班動態…`,3000);for(const f of soon)await checkFlight(t,f,true);render()}else{toast('最新狀況查好了');render()}}})};
   bindReview(v,t);
 }
 /* 航班、接送（放在交通頁） */
@@ -1095,7 +1098,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.13・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.13.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
