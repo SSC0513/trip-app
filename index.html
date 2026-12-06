@@ -179,6 +179,11 @@ nav.tabs button{font-size:10.5px;white-space:nowrap;letter-spacing:-.2px}
 .mapbox.full .mapbtns{top:calc(10px + var(--safe-t))}
 .mk.sm{width:16px;height:16px;font-size:9px;border-width:1.5px}
 /* 總覽 */
+.ovsec{padding:11px 12px;margin-bottom:8px}
+.ovsec>summary .sm{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
+.ovsec[open]>summary{margin-bottom:8px}
+.ovsec details.card{border:none;border-top:1px solid var(--line);border-radius:0;padding:10px 0;margin:0}
+.nextup{margin-top:10px;padding:9px 11px;background:var(--accent-soft);border-radius:10px;cursor:pointer}
 .ov h2{margin-top:18px}
 .ov h2:first-child{margin-top:4px}
 details.card>summary{cursor:pointer;font-weight:600;list-style:none;display:flex;align-items:center;gap:6px}
@@ -497,7 +502,7 @@ function tripCenter(t){if(t.mapCenter)return {lat:t.mapCenter[0],lng:t.mapCenter
 async function loadWeather(t,el,force){
   const key='wx:'+t.id;let c=await DB.get('meta',key);
   const draw=()=>{if(!c){el.innerHTML='<span class="small muted">'+(navigator.onLine?'讀取天氣中…':'離線，還沒有天氣資料')+'</span>';return}
-    const j=c.data,d=j.daily,days=tripDays(t);const cur=j.current||{};const w=WMO[cur.weather_code]||['',''];
+    const j=c.data,d=j.daily,days=tripDays(t);const cur=j.current||{};const w=WMO[cur.weather_code]||['',''];const ws=document.getElementById('wxSum');if(ws)ws.textContent=`現在 ${Math.round(cur.temperature_2m)}°・${w[1]}`;
     const idx=d.time.map((x,i)=>i);
     el.innerHTML=`<div class="wxnow"><span style="font-size:30px">${w[0]}</span><span class="big">${Math.round(cur.temperature_2m)}°</span><span class="small muted">${w[1]}・體感 ${Math.round(cur.apparent_temperature)}°<br>${esc(t.city||'')} 現在</span></div>
     <div class="wx">${idx.map(i=>{const dd=d.time[i];const l=dateLabel(dd);const ww=WMO[d.weather_code[i]]||['?',''];return `<div class="wxd ${days.includes(dd)?'trip':''}"><div>${l.md}（${l.wd}）</div><div class="i">${ww[0]}</div><b>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</b><div class="muted">${ww[1]}・${d.precipitation_probability_max[i]??'-'}%</div><div class="muted">日落 ${String(d.sunset[i]).slice(11,16)}</div></div>`}).join('')}</div>
@@ -540,39 +545,48 @@ function viewOverview(v,t){
   const ck=live(t.checklist);const ckDone=ck.filter(x=>x.done).length;
   const ended=todayIn(t.tz)>t.end;
   const guideCard=(g,open)=>`<details class="card" ${open?'open':''}><summary>${esc(g.title)}</summary>${md(g.body)}<div class="links"><button data-g="${g.id}">編輯</button></div></details>`;
+  const nowMs=Date.now();const upcoming=live(t.items).filter(i=>i.time&&itemUTC(t,i)>nowMs).sort((x,y)=>itemUTC(t,x)-itemUTC(t,y))[0];
+  const inTxt=ms=>{const m=Math.round(ms/60000);return m<60?m+' 分鐘後':m<1440?Math.floor(m/60)+' 小時 '+(m%60)+' 分後':Math.floor(m/1440)+' 天 '+Math.floor(m%1440/60)+' 小時後'};
+  const nf=flights.find(f=>itemUTC(t,f)>nowMs-20*60000);const nextFl=nf?`下一班 ${flightNo(nf).code}・${dateLabel(nf.date).md} ${nf.time}`:'都飛完了';
+  const today=todayIn(t.tz);const during=today>=t.start&&today<=t.end;const soonFl=nf&&itemUTC(t,nf)-nowMs<24*3600e3;
+  const defOpen={flights:!!soonFl};
+  const sec=(k,title,sum)=>`<details class="card ovsec" data-ov="${k}" ${(k in S.ovOpen?S.ovOpen[k]:defOpen[k])?'open':''}><summary>${title}<span class="sm">${sum}</span></summary>`;
   v.innerHTML=`<div class="ov">
   <h2>行程說明</h2>
   <div class="card"><div style="font-weight:600;font-size:16px">${esc(t.title)}</div>
    <div class="small muted">${a.md}（${a.wd}）– ${b.md}（${b.wd}）・${days.length} 天${t.city?'・'+esc(t.city):''}・<span class="tag">${esc(t.type||'公務')}</span></div>
    ${t.summary?`<div style="margin-top:8px">${md(t.summary)}</div>`:''}
    ${hotel?`<div class="small" style="margin-top:6px">🏨 ${esc(hotel.title.replace(/^入住\s*/,''))}${hotel.place?'・'+esc(hotel.place):''}</div>`:''}
+   ${upcoming?`<div class="nextup" id="ovNext">接下來：<b>${dateLabel(upcoming.date).md} ${esc(upcoming.time)}　${esc(upcoming.title)}</b><br><span class="small muted">${inTxt(itemUTC(t,upcoming)-nowMs)}${upcoming.place?'・'+esc(upcoming.place):''}</span></div>`:''}
    <div class="links"><button id="ovEdit">編輯說明</button></div></div>
   ${ended?reviewCard(t):''}
-  <h2>城市與交通</h2>
+  ${sec('city','城市與交通簡介',(city.length+tr.length)+' 段')}
   ${city.map((g,i)=>guideCard(g,i===0)).join('')}${tr.map(g=>guideCard(g,false)).join('')}
-  ${city.length+tr.length?'':'<div class="muted small">還沒有城市簡介。到「景點美食」或「交通」可以新增，或用 AI 匯入。</div>'}
-  <h2>天氣</h2><div class="card" id="wxBox"></div>
-  <h2>行前準備</h2>
-  <div class="card"><div class="row"><b>${ckDone}/${ck.length}</b><span class="spacer"></span>${ck.length?'':'<button class="btn small" id="ckDef">放入常用清單</button>'}<button class="btn small" id="ckAdd">＋</button></div>
+  ${city.length+tr.length?'':'<div class="muted small">還沒有城市簡介。到「景點美食」或「交通」可以新增，或用 AI 匯入。</div>'}</details>
+  ${sec('wx','天氣','<span id="wxSum"></span>')}<div id="wxBox"></div></details>
+
+  ${sec('check','行前準備',ckDone+'/'+ck.length+' 完成')}<div class="row"><b>${ckDone}/${ck.length}</b><span class="spacer"></span>${ck.length?'':'<button class="btn small" id="ckDef">放入常用清單</button>'}<button class="btn small" id="ckAdd">＋</button></div>
    <div class="prog"><i style="width:${ck.length?Math.round(ckDone/ck.length*100):0}%"></i></div>
-   ${ck.map(x=>`<label class="chk ${x.done?'done':''}"><input type="checkbox" data-ck="${x.id}" ${x.done?'checked':''}><div class="grow"><div class="ti">${esc(x.text)}</div>${x.note?`<div class="small muted">${esc(x.note)}</div>`:''}</div><button class="btn small" data-cke="${x.id}">…</button></label>`).join('')}</div>
-  ${flights.length?`<h2>航班動態</h2><div class="card">${flights.map(f=>{const n=flightNo(f);const l=dateLabel(f.date);const ic=ICAO[n.c];
+   ${ck.map(x=>`<label class="chk ${x.done?'done':''}"><input type="checkbox" data-ck="${x.id}" ${x.done?'checked':''}><div class="grow"><div class="ti">${esc(x.text)}</div>${x.note?`<div class="small muted">${esc(x.note)}</div>`:''}</div><button class="btn small" data-cke="${x.id}">…</button></label>`).join('')}</details>
+  ${flights.length?`${sec('flights','航班動態',nextFl)}${flights.map(f=>{const n=flightNo(f);const l=dateLabel(f.date);const ic=ICAO[n.c];
     return `<div class="chk"><div class="grow"><div class="ti">${esc(n.code)}　<span class="small muted">${l.md}（${l.wd}）${esc(f.time||'')}${f.end?'–'+esc(f.end):''}</span></div><div class="small muted">${esc(f.title.replace(n.raw,'').replace(/\s+/g,' ').trim())}</div>
      <div class="links"><a href="https://www.flightradar24.com/data/flights/${n.code.toLowerCase()}" target="_blank" rel="noopener">Flightradar24</a>${ic?`<a href="https://www.flightaware.com/live/flight/${ic}${n.n}" target="_blank" rel="noopener">FlightAware</a>`:''}<button data-fs="${f.id}">🤖 查目前狀態</button></div><div class="aiout" id="fs_${f.id}">${fsHTML(t,f.id)}</div></div></div>`}).join('')}
-   <div class="small muted">起飛前 3 小時和 1 小時，只要 app 開著或切回來，就會自動查一次並更新在這裡；也可以隨時手動查。登機門臨時更改以機場看板和航空公司 app 的通知為準。</div></div>`:''}
-  <h2>接送</h2>
-  <div class="card">${pick.length?pick.map(p=>{const l=dateLabel(p.date);const k=p.pickup||{};return `<div class="chk" data-pk="${p.id}" style="cursor:pointer"><div class="grow"><div class="ti">${l.md}（${l.wd}）${esc(p.time||'')}　${esc(p.title)}</div><div class="small muted">${esc([k.co,k.meet,k.code?'確認碼 '+k.code:''].filter(Boolean).join('・'))}</div>${k.phone?`<div class="links"><a href="tel:${esc(k.phone.replace(/\s/g,''))}">📞 ${esc(k.phone)}</a></div>`:''}</div></div>`}).join(''):'<div class="small muted">沒有接送紀錄。有預約機場接送、包車就記在這裡（公司、電話、集合點、確認碼）。</div>'}
-   <div class="links"><button id="pkAdd">＋ 新增接送</button></div></div>
-  <h2>機票・票券</h2>
-  <div class="card">${tk.length?`<div class="tk">${tk.map(x=>`<div class="tki" data-tk="${x.id}">${(x.photos||[])[0]?`<div class="ph" data-tkp="${x.photos[0]}">…</div>`:'<div class="ph">無照片</div>'}<div class="cap">${esc(x.title||'票券')}</div></div>`).join('')}</div>`:'<div class="small muted">登機證、電子票、門票、收據拍下來存這裡，沒網路也看得到。</div>'}
-   <div class="links" style="margin-top:10px"><button id="tkCam">📷 拍票券</button><button id="tkPick">🖼 從相簿</button></div></div>
-  <h2>最新狀況</h2>
-  <div class="card"><div class="small muted">罷工、電車停駛、天候警報、機場延誤。</div>
+   <div class="small muted">起飛前 3 小時和 1 小時，只要 app 開著或切回來，就會自動查一次並更新在這裡；也可以隨時手動查。登機門臨時更改以機場看板和航空公司 app 的通知為準。</div></details>`:''}
+
+  ${sec('pickup','接送',pick.length?pick.length+' 筆':'沒有')}${pick.length?pick.map(p=>{const l=dateLabel(p.date);const k=p.pickup||{};return `<div class="chk" data-pk="${p.id}" style="cursor:pointer"><div class="grow"><div class="ti">${l.md}（${l.wd}）${esc(p.time||'')}　${esc(p.title)}</div><div class="small muted">${esc([k.co,k.meet,k.code?'確認碼 '+k.code:''].filter(Boolean).join('・'))}</div>${k.phone?`<div class="links"><a href="tel:${esc(k.phone.replace(/\s/g,''))}">📞 ${esc(k.phone)}</a></div>`:''}</div></div>`}).join(''):'<div class="small muted">沒有接送紀錄。有預約機場接送、包車就記在這裡（公司、電話、集合點、確認碼）。</div>'}
+   <div class="links"><button id="pkAdd">＋ 新增接送</button></div></details>
+
+  ${sec('tickets','票券・單據・備查',tk.length?tk.length+' 張':'還沒有')}${tk.length?`<div class="tk">${tk.map(x=>`<div class="tki" data-tk="${x.id}">${(x.photos||[])[0]?`<div class="ph" data-tkp="${x.photos[0]}">…</div>`:'<div class="ph">無照片</div>'}<div class="cap"><span class="tag">${esc(x.kind||'票券')}</span>${esc(x.title||'')}</div>${x.amount?`<div class="small muted">${esc(x.amount)}</div>`:''}</div>`).join('')}</div>`:'<div class="small muted">登機證、門票、收據、要備查的文件拍下來存這裡，沒網路也看得到。用「✎ 寫一筆」拍的也可以選存到這裡。</div>'}
+   <div class="links" style="margin-top:10px"><button id="tkCam">📷 拍照存</button><button id="tkPick">🖼 從相簿</button></div></details>
+
+  ${sec('alerts','最新狀況',t.alerts&&t.alerts.at?'上次查詢 '+new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'還沒查過')}<div class="small muted">罷工、電車停駛、天候警報、機場延誤。</div>
    <div class="aiout" id="alOut">${t.alerts&&t.alerts.text?md(t.alerts.text)+`<div class="small muted">查詢時間：${new Date(t.alerts.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>`:''}</div>
-   <div class="links"><button id="alGo">🤖 查最新狀況</button><a href="https://www.vasttrafik.se/" target="_blank" rel="noopener">Västtrafik</a><a href="https://www.krisinformation.se/en" target="_blank" rel="noopener">Krisinformation</a><a href="https://www.smhi.se/" target="_blank" rel="noopener">SMHI 氣象</a><a href="https://www.swedavia.com/landvetter/" target="_blank" rel="noopener">蘭德維特機場</a><a href="https://www.schiphol.nl/en/" target="_blank" rel="noopener">史基浦機場</a></div></div>
-  ${ended?'':reviewCard(t)}
+   <div class="links"><button id="alGo">🤖 查最新狀況</button><a href="https://www.vasttrafik.se/" target="_blank" rel="noopener">Västtrafik</a><a href="https://www.krisinformation.se/en" target="_blank" rel="noopener">Krisinformation</a><a href="https://www.smhi.se/" target="_blank" rel="noopener">SMHI 氣象</a><a href="https://www.swedavia.com/landvetter/" target="_blank" rel="noopener">蘭德維特機場</a><a href="https://www.schiphol.nl/en/" target="_blank" rel="noopener">史基浦機場</a></div></details>
+  ${!ended&&today===t.end?reviewCard(t):''}
   </div>`;
   loadWeather(t,$('#wxBox'));
+  v.querySelectorAll('[data-ov]').forEach(d=>d.ontoggle=()=>{S.ovOpen[d.dataset.ov]=d.open});
+  if($('#ovNext'))$('#ovNext').onclick=()=>{S.day=upcoming.date;S.tab='plan';location.hash='t='+encodeURIComponent(S.cur)+'&plan';render();window.scrollTo(0,0)};
   $('#ovEdit').onclick=()=>{S.tab='settings';location.hash='t='+encodeURIComponent(S.cur)+'&settings';render();window.scrollTo(0,0)};
   v.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>editGuide(t.guide.find(x=>x.id===b.dataset.g)));
   v.querySelectorAll('[data-ck]').forEach(c=>c.onchange=async()=>{const x=t.checklist.find(y=>y.id===c.dataset.ck);x.done=c.checked;await upsert('checklist',x);render()});
@@ -601,11 +615,12 @@ function editCheck(x){const isNew=!x.id;const r={...x};
 function editTicket(x,isNew){const r={...x};const t=T();
   sheet(`<h3>${isNew?'存票券':'票券'}</h3><div class="thumbs" id="tkTh">${(r.photos||[]).map(p=>`<div class="ph" data-pid="${p}">…</div>`).join('')}</div>
   <label class="f" style="margin-top:10px"><span>這是什麼（可留空）</span><input id="tkT" value="${esc(r.title||'')}" placeholder="例如：BR075 登機證、Liseberg 門票"></label>
-  <label class="f"><span>日期</span><input id="tkD" type="date" value="${esc(r.date||'')}"></label>
+  <div class="f2"><label class="f"><span>類別</span><select id="tkK">${['票券','單據','備查'].map(k=>`<option ${(r.kind||'票券')===k?'selected':''}>${k}</option>`).join('')}</select></label><label class="f"><span>日期</span><input id="tkD" type="date" value="${esc(r.date||'')}"></label></div>
+  <div class="f2"><label class="f"><span>金額（單據用，可留空）</span><input id="tkA" value="${esc(r.amount||'')}" placeholder="例如 129 SEK"></label><label class="f"><span>備註</span><input id="tkN" value="${esc(r.note||'')}"></label></div>
   <div class="actions">${isNew?'':'<button class="btn danger" id="tkDel">刪除</button>'}<span class="spacer"></span><button class="btn" id="tkX">${isNew?'不存':'關閉'}</button><button class="btn primary" id="tkS">儲存</button></div>`,s=>{
   hydratePhotos($('#tkTh',s));
   $('#tkX',s).onclick=closeSheet;if(!isNew)$('#tkDel',s).onclick=async()=>{if(confirm('刪除這張票券？')){await remove('tickets',r.id);closeSheet();render()}};
-  $('#tkS',s).onclick=async()=>{r.title=$('#tkT',s).value.trim()||('票券 '+(r.date||'').slice(5).replace('-','/'));r.date=$('#tkD',s).value;await upsert('tickets',r);closeSheet();toast('已存，沒網路也看得到');render()}})}
+  $('#tkS',s).onclick=async()=>{r.kind=$('#tkK',s).value;r.amount=$('#tkA',s).value.trim();r.note=$('#tkN',s).value.trim();r.date=$('#tkD',s).value;r.title=$('#tkT',s).value.trim()||(r.kind+' '+(r.date||'').slice(5).replace('-','/'));await upsert('tickets',r);closeSheet();toast('已存，沒網路也看得到');render()}})}
 async function viewTicket(x){const u=await getPhotoURL((x.photos||[])[0]);if(!u){editTicket(x,false);return}
   const v=document.createElement('div');v.className='viewer';v.innerHTML=`<img src="${u}" alt=""><button>關閉</button><button style="top:auto;bottom:calc(16px + var(--safe-b));right:12px">編輯</button>`;
   const bs=v.querySelectorAll('button');bs[0].onclick=()=>v.remove();bs[1].onclick=e=>{e.stopPropagation();v.remove();editTicket(x,false)};document.body.appendChild(v)}
@@ -875,7 +890,11 @@ function noteSheet(n){
   <div id="jAdv" class="hidden"><div class="f2"><label class="f"><span>屬於哪個行程</span><select id="nI"><option value="">（無）</option>${itemsOpt()}</select></label>
   ${t.type==='家庭'?'':`<label class="f"><span>跟誰有關</span><select id="nP"><option value="">（無）</option>${peopleOpt}</select></label>`}</div>
   <label class="f"><span>地點</span><input id="nPl" value="${esc(r.place||'')}"></label></div>
+  ${isNew?`<div class="row small" style="margin-bottom:8px"><span class="muted">存到</span><div class="seg small" id="jDest">${['日記','票券','單據','備查'].map((k,i)=>`<button data-v="${k}" class="${i?'':'on'}">${k}</button>`).join('')}</div><span class="spacer"></span><button class="btn small" id="nAsk">🤖 拿去問 AI</button></div>`:''}
   <div class="actions"><button class="btn" id="nCam">📷</button><button class="btn" id="nPick">🖼</button>${isNew?'':'<button class="btn danger" id="nD">刪除</button>'}<span class="spacer"></span><button class="btn" id="nX">取消</button><button class="btn primary" id="nS">存</button></div>`,s=>{
+    let dest='日記';
+    if(isNew){$('#jDest',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;dest=b.dataset.v;s.querySelectorAll('#jDest button').forEach(x=>x.classList.toggle('on',x===b));$('#nT',s).placeholder=dest==='日記'?'寫點什麼…':'這是什麼？（可留空）例如：機場巴士收據'};
+      $('#nAsk',s).onclick=async()=>{const q=$('#nT',s).value.trim();const im=[];for(const p of pendingPhotos)im.push(await blobToB64(await resizeImage(p.blob,1200,.8)));if(!q&&!im.length){toast('先寫問題或拍一張');return}closeSheet();openAI(q,im)}}
     s.classList.add('jsheet');
     const head=()=>{const lt=partsIn(ms,t.tz);const l=dateLabel(lt.date);$('#jWhen',s).textContent=`${l.md}（${l.wd}）${lt.time}${photoMeta?'（照片時間）':''}`;
       $('#jWhere',s).textContent=r.place?'・'+r.place:(pos?'':(isNew?'・定位中…':''));
@@ -905,6 +924,9 @@ function noteSheet(n){
       r.text=$('#nT',s).value;
       if(!r.text.trim()&&!r.photos.length&&!pendingPhotos.length){toast('沒有內容');return}
       for(const p of pendingPhotos){const pid=uid();await DB.put('photos',pid,{blob:p.blob,tripId:t.id,uploaded:false});r.photos.push(pid)}
+      if(isNew&&dest!=='日記'){const d=partsIn(ms,t.tz).date;const tx=r.text.trim();const first=tx.split('\n')[0].slice(0,30);
+        await upsert('tickets',{id:uid(),kind:dest,title:first||(dest+' '+d.slice(5).replace('-','/')),note:tx.length>first.length?tx:'',photos:r.photos,date:d,at:new Date(ms).toISOString(),place:r.place||undefined});
+        S.ovOpen.tickets=true;closeSheet();render();toast('已存到總覽的「票券・單據・備查」');return}
       if(isNew){r.id=uid()}
       r.at=new Date(ms).toISOString();r.date=partsIn(ms,t.tz).date;
       if(pos){r.lat=+pos.lat.toFixed(5);r.lng=+pos.lng.toFixed(5)}
@@ -959,7 +981,7 @@ function viewSettings(v,t){
   <p class="small muted">不用登入資料：會打開你手機或電腦上已經登入的那個 AI，問題也會先複製好。</p></div>
   <div class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div class="card small muted">行旅 v1.6.1・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div class="card small muted">行旅 v1.7・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   $('#updBtn').onclick=checkUpdate;
   $('#kSave').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;S.chatModel=null;await DB.put('meta','settings',S.settings);toast('已儲存')};
   $('#kTest').onclick=async()=>{S.settings.apiKey=$('#kK').value.trim();S.settings.model=$('#kM').value;S.settings.modelPlan=$('#kP').value;await DB.put('meta','settings',S.settings);const b=$('#kTest');b.disabled=true;b.textContent='測試中…';
@@ -1025,9 +1047,10 @@ function getPos(timeout=6000){return new Promise(res=>{if(!navigator.geolocation
 const PHRASES_ASK=['從我現在的位置怎麼去下一個行程？','這附近有什麼可以吃？','幫我翻譯這張照片','下雨了，附近有什麼室內的地方？','我有 2 小時空檔，可以去哪？','這句話用英文或瑞典文怎麼說：','這家店現在還開著嗎？','幫我寫一封會後感謝信給'];
 S.chat=[];
 function aiPrompt(t,scope,q){return tripContext(t,scope)+'\n\n問題：'+(q||'')}
-function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');return}
+function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟行程');return}
+  if(typeof prefill!=='string')prefill='';
   if(!hasKey())return legacyAI(prefill);
-  let imgs=[];let scope='day';let withPos=true;
+  let imgs=[...preImgs];let scope='day';let withPos=true;
   S.chatModel=S.chatModel||S.settings.model||'claude-haiku-5-5';
   sheet(`<div class="row"><h3 style="margin:0">問 AI</h3><span class="spacer"></span><button class="btn small" id="cHist">🕘 對話紀錄</button><select id="cM" class="inp" style="font-size:13px;padding:4px 6px">${MODELS.map(([k,n])=>`<option value="${k}" ${S.chatModel===k?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="chatlog" id="cLog"></div>
@@ -1043,7 +1066,7 @@ function openAI(prefill=''){const t=T();if(!t){toast('先進入一趟行程');re
       log.querySelectorAll('[data-autosave]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.autosave;const m=S.chat[i],q=S.chat[i-1];b.disabled=true;b.textContent='AI 整理中…';
         try{m.saved=await autoFile(t,q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存起來'}});
       log.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.undo];for(const [c,id] of m.saved.ids)await remove(c,id);m.saved=null;await persistChat();draw();render();toast('已復原')})};
-    draw();
+    draw();if(imgs.length)$('#cImgs',s).textContent=`已附 ${imgs.length} 張`;
     $('#cM',s).onchange=()=>{S.chatModel=$('#cM',s).value};
     $('#cChips',s).onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const q=$('#cQ',s);q.value=b.textContent;q.focus()};
     $('#cScope',s).onclick=e=>{const b=e.target.closest('button');if(!b)return;scope=b.dataset.v;s.querySelectorAll('#cScope button').forEach(x=>x.classList.toggle('on',x===b))};
@@ -1129,7 +1152,7 @@ const PHR={
   '美食':['在地小吃和 fika','海鮮餐廳','一個人吃的平價午餐','晚上還開的餐廳','適合請客的餐廳','傳統瑞典家常菜'],
   '活動':['這幾天的節慶和活動','聖誕市集','音樂會或表演'],
   '購物':['買紀念品的地方','設計品和家飾','超市伴手禮']};
-S.aiSpots=[];S.spotF='all';S.nearby=null;
+S.ovOpen={};S.aiSpots=[];S.spotF='all';S.nearby=null;
 /* 景點小圖：從維基百科找 */
 const WIKI={};
 async function wikiImgs(q){if(!q)return [];if(WIKI[q])return WIKI[q];
