@@ -607,7 +607,8 @@ async function checkFlight(t,f,auto){if(!f||FS_BUSY[f.id])return;const n=flightN
   catch(e){if(el())el().innerHTML=(auto?fsHTML(t,f.id):'')+'<span class="small" style="color:#b3261e">'+esc(e.message)+'</span>'}
   finally{delete FS_BUSY[f.id]}}
 /* 起飛前 3 小時、1 小時各自動查一次（app 開著或切回來的時候） */
-function autoFlightCheck(t){if(!t||!hasKey()||!navigator.onLine)return;const now=Date.now();
+async function setAutoFlight(on){S.settings.autoFlight=!!on;await DB.put('meta','settings',S.settings);toast(on?'已開啟：起飛前 3 小時、1 小時自動查':'已關閉自動查航班')}
+function autoFlightCheck(t){if(!S.settings.autoFlight)return;if(!t||!hasKey()||!navigator.onLine)return;const now=Date.now();
   live(t.items).filter(i=>i.kind==='flight'&&i.time&&flightNo(i)).forEach(f=>{const dep=itemUTC(t,f);const dt=dep-now;if(dt>3*3600e3||dt<-20*60e3)return;
     const last=((t.flightStatus||{})[f.id]||{}).at;const lm=last?Date.parse(last):0;
     if(lm<dep-3*3600e3||(dt<=3600e3&&lm<dep-3600e3))checkFlight(t,f,true)})}
@@ -686,7 +687,7 @@ function flightsHTML(t){const flights=tripFlights(t);if(!flights.length)return '
   return `<div class="card"><h3 style="margin-top:0">航班動態</h3>${flights.map(f=>{const n=flightNo(f);const l=dateLabel(f.date);const ic=ICAO[n.c];
     return `<div class="chk"><div class="grow"><div class="ti">${esc(n.code)}　<span class="small muted">${l.md}（${l.wd}）${esc(f.time||'')}${f.end?'–'+esc(f.end):''}</span></div><div class="small muted">${esc(f.title.replace(n.raw,'').replace(/\s+/g,' ').trim())}</div>
      <div class="links"><a href="https://www.flightradar24.com/data/flights/${n.code.toLowerCase()}" target="_blank" rel="noopener">Flightradar24</a>${ic?`<a href="https://www.flightaware.com/live/flight/${ic}${n.n}" target="_blank" rel="noopener">FlightAware</a>`:''}<button data-fs="${f.id}">🤖 查目前狀態</button></div><div class="aiout" id="fs_${f.id}">${fsHTML(t,f.id)}</div></div></div>`}).join('')}
-   <div class="small muted" style="margin-top:6px">起飛前 3 小時和 1 小時，只要 app 開著或切回來，就會自動查一次；也可以隨時手動查。登機門臨時更改以機場看板和航空公司 app 的通知為準。</div></div>`}
+   <div class="small muted" style="margin-top:6px">航班動態要看的時候按「查航班動態」手動查。登機門、延誤以機場看板和航空公司 app 的通知為準。<label style="display:block;margin-top:4px"><input type="checkbox" ${S.settings.autoFlight?'checked':''} onchange="setAutoFlight(this.checked)"> 起飛前 3 小時、1 小時自動查一次（預設關閉）</label></div></div>`}
 function pickupHTML(t){const pick=live(t.items).filter(i=>i.kind==='pickup').sort((x,y)=>(x.date+(x.time||'')).localeCompare(y.date+(y.time||'')));
   return `<div class="card"><div class="row"><h3 style="margin:0">接送</h3><span class="spacer"></span><button class="btn small" id="pkAdd">＋ 接送</button></div>${pick.length?pick.map(p=>{const l=dateLabel(p.date);const k=p.pickup||{};return `<div class="chk" data-pk="${p.id}" style="cursor:pointer"><div class="grow"><div class="ti">${l.md}（${l.wd}）${esc(p.time||'')}　${esc(p.title)}</div><div class="small muted">${esc([k.co,k.meet,k.code?'確認碼 '+k.code:''].filter(Boolean).join('・'))}</div>${k.phone?`<div class="links"><a href="tel:${esc(k.phone.replace(/\s/g,''))}">📞 ${esc(k.phone)}</a></div>`:''}</div></div>`}).join(''):'<div class="small muted" style="margin-top:6px">有預約機場接送、包車就記在這裡（公司、電話、集合點、確認碼）。</div>'}</div>`}
 function bindFlightsPickup(v,t){
@@ -1192,7 +1193,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.22・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.23・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
