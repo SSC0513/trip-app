@@ -1193,7 +1193,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.23・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.24・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1248,7 +1248,7 @@ async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,
   const extra=haiku?{thinking:{type:'disabled'}}:{output_config:{effort:heavy?'medium':'low'}};
   Object.assign(body,extra);
   const tl=[];if(search)tl.push({type:'web_search_20250305',name:'web_search',max_uses:3});if(tools)tl.push(...tools);if(tl.length)body.tools=tl;
-  const go=async b=>{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)});
+  const go=async b=>{const ac=new AbortController();const tmo=setTimeout(()=>ac.abort(),120000);let r;try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:ac.signal,headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)})}catch(e){throw new Error(e.name==='AbortError'?'等了 2 分鐘沒有回應，可能是網路不穩，請再送一次':'連不上 AI（'+(e.message||'網路問題')+'），請再送一次')}finally{clearTimeout(tmo)}
     const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
   const textOf=j=>{const c=j.content||[];let k=-1;c.forEach((x,i)=>{if(/web_search|server_tool/.test(x.type||''))k=i});const after=c.slice(k+1).filter(x=>x.type==='text').map(x=>x.text).join('').trim();return after||c.filter(x=>x.type==='text').map(x=>x.text).join('').trim()};
   const callsOf=j=>(j.content||[]).filter(x=>x.type==='tool_use');
@@ -1379,17 +1379,17 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
         if($('#cPos',s).checked||/附近|這裡|我現在|我這|怎麼去|怎麼回|多遠/.test(q)){const c=await getPos();if(c)ctx=`（我目前的位置：緯度 ${c.latitude.toFixed(5)}、經度 ${c.longitude.toFixed(5)}）\n`}
         const content=[...atts,{type:'text',text:ctx+(q||'請看附件')}];
         S.chat.push({role:'user',content,show:q||'（附件）',nimg:atts.length});$('#cQ',s).value='';const sent=atts;atts=[];showAtt();draw();
-        log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;
+        log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;const t0=Date.now();const wt=setInterval(()=>{const w=$('#cWait',s);if(!w){clearInterval(wt);return}const sec=Math.round((Date.now()-t0)/1000);w.textContent=`想一下…（${sec} 秒${sec>25?'，需要上網查或對話較長時會久一點':''}）`},1000);
         const conv=S.chat;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}const cid=S.chatId,cat=S.chatAt;
         let res;try{res=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:3000,tools:[ACT_TOOL()],raw:true})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
         const p=parseActs(res.text);let acts=[];res.calls.forEach(c=>{if(c.name==='propose_changes')acts.push(...cleanActs((c.input||{}).actions))});if(!acts.length&&p.acts)acts=p.acts;
         conv.push({role:'assistant',content:p.text||(acts.length?'要做這些變更，確認後按套用：':'（沒有內容）'),acts:acts.length?acts:undefined});
         if(S.chat===conv&&T()===t){await persistChat();draw()}
         else if(T()===t){const keep=[S.chat,S.chatId,S.chatAt];S.chat=conv;S.chatId=cid;S.chatAt=cat;await persistChat();[S.chat,S.chatId,S.chatAt]=keep;toast('剛剛那題 AI 回答了，在「AI 對話」紀錄裡',4000)}
-      }catch(e){draw();toast(e.message,4500)}
+      }catch(e){draw();log.insertAdjacentHTML('beforeend',`<div class="ca small" style="color:#b3261e;border:1px solid #f0c4c0">這一題沒有送成功：${esc(e.message||String(e))}<br><span class="muted">問題還留在下面的輸入框，按「送出」可以再試一次。</span></div>`);log.scrollTop=log.scrollHeight}
       finally{btn.disabled=false;btn.textContent='送出'}};
     $('#cGo',s).onclick=send;
-    $('#cQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&window.innerWidth>700){e.preventDefault();send()}};
+    $('#cQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&window.innerWidth>700){e.preventDefault();send()}};
   })}
 function legacyAI(prefill=''){const t=T();
   sheet(`<h3>問 AI</h3><p class="small muted" style="margin-top:0">還沒設定 Claude API 金鑰，所以會把行程資料和問題一起複製，打開 ${AI_NAME[S.settings.ai||'claude']} 後貼上。到「設定」填入金鑰後，就能直接在 app 裡問。</p>
