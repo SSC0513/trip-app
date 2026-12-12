@@ -1193,7 +1193,7 @@ function viewSettings(v,t){
   <div class="row"><button class="btn primary" id="kSave">儲存</button><button class="btn" id="kTest">測試</button></div><p class="small muted" id="kMsg" style="margin-bottom:0"></p></div>
   <div data-glob class="card"><h3 style="margin-top:0">行程管理</h3><div class="row"><button class="btn" id="newTrip">＋ 新增行程</button><button class="btn" id="exp">匯出備份</button><button class="btn" id="imp">匯入檔案</button></div>
   <p class="small muted">匯出的檔案不含照片，可以存到 iCloud 或寄給 Claude 整理。</p></div>
-  <div data-glob class="card small muted">行旅 v1.24・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
+  <div data-glob class="card small muted">行旅 v1.25・資料存在這台裝置的瀏覽器裡；加到主畫面後可離線使用。<div style="margin-top:8px"><button class="btn small" id="updBtn">檢查更新</button></div></div>`;
   if(t){v.querySelectorAll('[data-glob]').forEach(e=>e.style.display='none');v.insertAdjacentHTML('beforeend','<div class="card"><div class="small muted" style="margin-bottom:8px">同步、AI 金鑰、模型、備份是所有行程共用的，放在全域設定。</div><button class="btn" id="toGlobal">⚙︎ 開啟全域設定</button></div>');
     $('#toGlobal').onclick=()=>{S.screen='settings';location.hash='';render();window.scrollTo(0,0)}}
   $('#updBtn').onclick=checkUpdate;
@@ -1239,7 +1239,7 @@ const MODELS=[['claude-haiku-5-5','Haiku（快、便宜）'],['claude-sonnet-5-5
 function modelName(k){return ((MODELS.find(m=>m[0]===k)||['','Claude'])[1]).replace(/（.*）/,'')}
 const SYS=`你是使用者出國時的隨身助理。用繁體中文、全形標點、平實簡短的口語回答，不要誇張用語。不要寫「我先查一下」這類開場白，直接給結果。時間一律用當地時間。營業時間、班次、活動日期這類會變動的資訊，盡量用網路搜尋確認；查不到或不確定就直說，並提醒以官方公告為準。`;
 function hasKey(){return !!(S.settings.apiKey||'').trim()}
-async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,model=null,tools=null,raw=false,mustSearch=false}={}){
+async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,model=null,tools=null,raw=false,mustSearch=false,signal=null,onProgress=null}={}){
   if(!navigator.onLine)throw new Error('目前離線，連上網路才能問 AI');
   const mdl=model||(heavy?(S.settings.modelPlan||'claude-sonnet-5-5'):(S.settings.model||'claude-haiku-5-5'));
   // 新模型預設會先「思考」，思考的字數也算在上限裡；所以關掉或壓低思考，並多留空間，不然回答會被截斷或變成空白
@@ -1248,8 +1248,30 @@ async function callClaude(messages,{system=SYS,max=1600,search=true,heavy=false,
   const extra=haiku?{thinking:{type:'disabled'}}:{output_config:{effort:heavy?'medium':'low'}};
   Object.assign(body,extra);
   const tl=[];if(search)tl.push({type:'web_search_20250305',name:'web_search',max_uses:3});if(tools)tl.push(...tools);if(tl.length)body.tools=tl;
-  const go=async b=>{const ac=new AbortController();const tmo=setTimeout(()=>ac.abort(),120000);let r;try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:ac.signal,headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(b)})}catch(e){throw new Error(e.name==='AbortError'?'等了 2 分鐘沒有回應，可能是網路不穩，請再送一次':'連不上 AI（'+(e.message||'網路問題')+'），請再送一次')}finally{clearTimeout(tmo)}
-    const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}return j};
+  const go=async b=>{const ac=new AbortController();let why='';let idle=null;const arm=()=>{clearTimeout(idle);idle=setTimeout(()=>{why='idle';ac.abort()},90000)};
+    const onStop=()=>{why='user';ac.abort()};if(signal){if(signal.aborted)onStop();else signal.addEventListener('abort',onStop)}
+    const fail=e=>{if(why==='user'){const x=new Error('已停止');x.stopped=true;return x}return new Error(why==='idle'?'90 秒沒有收到任何回應，可能是網路不穩，請再送一次':'連不上 AI（'+((e&&e.message)||'網路問題')+'），請再送一次')};
+    try{arm();let r;
+      try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:ac.signal,headers:{'content-type':'application/json','x-api-key':S.settings.apiKey.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({...b,stream:true})})}catch(e){throw fail(e)}
+      if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}
+      if(!r.body||!/event-stream/.test(r.headers.get('content-type')||'')){return await r.json()}
+      const msg={content:[],stop_reason:null};const pj={};const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
+      const handle=d=>{let ev;try{ev=JSON.parse(d)}catch(e){return}
+        if(ev.type==='content_block_start'){msg.content[ev.index]=ev.content_block;if(ev.content_block.type==='tool_use'||ev.content_block.type==='server_tool_use')pj[ev.index]='';
+          if(onProgress&&ev.content_block.type==='server_tool_use')onProgress({searching:true});if(onProgress&&ev.content_block.type==='tool_use')onProgress({working:true})}
+        else if(ev.type==='content_block_delta'){const c=msg.content[ev.index];const dl=ev.delta||{};if(!c)return;
+          if(dl.type==='text_delta'){c.text=(c.text||'')+dl.text;if(onProgress)onProgress({text:msg.content.filter(x=>x&&x.type==='text').map(x=>x.text).join('')})}
+          else if(dl.type==='input_json_delta')pj[ev.index]=(pj[ev.index]||'')+dl.partial_json;
+          else if(dl.type==='thinking_delta')c.thinking=(c.thinking||'')+dl.thinking;
+          else if(dl.type==='signature_delta')c.signature=dl.signature;
+          else if(dl.type==='citations_delta'){(c.citations=c.citations||[]).push(dl.citation)}}
+        else if(ev.type==='content_block_stop'){if(pj[ev.index]!==undefined&&msg.content[ev.index]){try{msg.content[ev.index].input=pj[ev.index]?JSON.parse(pj[ev.index]):{}}catch(e){msg.content[ev.index].input={}}}}
+        else if(ev.type==='message_delta'){if(ev.delta&&ev.delta.stop_reason)msg.stop_reason=ev.delta.stop_reason}
+        else if(ev.type==='error'){const e=new Error((ev.error&&ev.error.message)||'AI 服務回報錯誤');e.status=529;throw e}};
+      for(;;){let x;try{x=await rd.read()}catch(e){throw fail(e)}if(x.done)break;arm();buf+=dec.decode(x.value,{stream:true});
+        let k;while((k=buf.indexOf('\n'))>=0){const line=buf.slice(0,k).replace(/\r$/,'');buf=buf.slice(k+1);if(line.startsWith('data:'))handle(line.slice(5).trim())}}
+      msg.content=msg.content.filter(Boolean);return msg}
+    finally{clearTimeout(idle);if(signal)signal.removeEventListener('abort',onStop)}};
   const textOf=j=>{const c=j.content||[];let k=-1;c.forEach((x,i)=>{if(/web_search|server_tool/.test(x.type||''))k=i});const after=c.slice(k+1).filter(x=>x.type==='text').map(x=>x.text).join('').trim();return after||c.filter(x=>x.type==='text').map(x=>x.text).join('').trim()};
   const callsOf=j=>(j.content||[]).filter(x=>x.type==='tool_use');
   const NOSEARCH='\n\n注意：這次無法使用網路搜尋。不要假裝去查、不要說「我先查一下」。需要即時資訊的部分直接說查不到，其餘照常回答。';
@@ -1308,6 +1330,7 @@ actions 的例子：{"op":"add","coll":"checklist","data":{"text":"茶葉","cat"
 coll 與欄位：
 ${Object.entries(ACT).map(([k,a])=>`- ${k}（${a.n}）：${a.f}`).join('\n')}
 規則：一樣東西一筆（「茶葉、餅乾」要拆成兩筆）；update 和 delete 的 id 只能用下面清單裡的；已經有的不要重複新增（新增前先對照下面的清單，意思相同或已被涵蓋的就不要加）；出發前要準備或要帶的東西放 checklist，回來後要做的放 todos；要補充或更正某一筆既有的行程、景點餐廳、機構、人物（官網、地址、電話、時間、說明），就 update 那一筆的對應欄位（官網放 url），不要另外新增到 guide；guide 只放整個城市或交通的通則說明；只是單純問問題就不要呼叫工具。
+回答問題時先看下面「目前的資料」和對話裡已經講過的內容，裡面有答案就直接回答並說明出處是行程資料，不要再上網查；資料裡沒有、或問的是會變動的即時資訊，才上網查，而且查一兩次就回答，查不到就直說。
 
 目前的資料（id｜內容）：
 ${dataIndex(t)}`}
@@ -1332,7 +1355,8 @@ async function applyActions(t,acts){const undo=[];const today=todayIn(t.tz);
       if(a.op==='delete')await remove(coll,ex.id);else await upsert(coll,{...ex,...(a.data||{}),id:ex.id});undo.push([coll,ex.id,prev])}}
   return undo}
 async function undoActions(list){for(const [c,id,prev] of [...list].reverse()){if(prev)await upsert(c,{...prev});else await remove(c,id)}}
-function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟行程');return}
+function openAI(prefill='',preImgs=[]){let t=T();if(!t){toast('先進入一趟行程');return}
+  const tid=t.id;const tt=()=>{const c=T();if(c&&c.id===tid)t=c;return t};const sameTrip=()=>{const c=T();return !!c&&c.id===tid};  // 同步後行程物件會換新的，要用 id 比對
   if(typeof prefill!=='string')prefill='';
   if(!hasKey())return legacyAI(prefill);
   let atts=(preImgs||[]).map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}}));
@@ -1344,7 +1368,7 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
   <div class="row small muted" style="margin-top:6px"><label><input type="checkbox" id="cPos"> 附我的位置</label><span id="cImgs"></span></div>`,s=>{
     s.classList.add('chat');
     const log=$('#cLog',s);
-    const draw=()=>{log.innerHTML=S.chat.length?S.chat.map((m,i)=>{if(m.role==='user')return `<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 個檔案）</span>`:''}</div>`;
+    const draw=()=>{tt();log.innerHTML=S.chat.length?S.chat.map((m,i)=>{if(m.role==='user')return `<div class="cu">${esc(m.show||'')}${m.nimg?`<span class="muted small">（附 ${m.nimg} 個檔案）</span>`:''}</div>`;
         const {text}=parseActs(typeof m.content==='string'?m.content:'');
         let foot='';
         if(m.saved)foot=`<span class="small" style="color:var(--ok)">✓ ${esc(m.saved.txt)}</span>${m.saved.undo?`<button data-undo="${i}">復原</button>`:''}`;
@@ -1354,8 +1378,8 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
       log.scrollTop=log.scrollHeight;
       log.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.savenote;const m=S.chat[i],q=S.chat[i-1];await upsert('notes',{id:uid(),at:nowISO(),date:todayIn(devTz()),tz:devTz(),text:`問：${q?q.show:''}\n\n${parseActs(m.content).text}`,photos:[]});m.saved={txt:'已存到日記'};await persistChat();draw()});
       log.querySelectorAll('[data-autosave]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.autosave;const m=S.chat[i],q=S.chat[i-1];b.disabled=true;b.textContent='AI 分類中…';
-        try{m.saved=await autoFile(t,q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存檔'}});
-      log.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.apply];b.disabled=true;const undo=await applyActions(t,m.acts);
+        try{m.saved=await autoFile(tt(),q?q.show:'',m.content);await persistChat();draw();render()}catch(e){toast(e.message,4000);b.disabled=false;b.textContent='📥 存檔'}});
+      log.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.apply];b.disabled=true;const undo=await applyActions(tt(),m.acts);
         m.saved=undo.length?{txt:`已套用 ${undo.length} 項變更`,undo}:{txt:'沒有可以套用的變更（資料可能已經改過）'};await persistChat();draw();render()});
       log.querySelectorAll('[data-decline]').forEach(b=>b.onclick=async()=>{S.chat[+b.dataset.decline].declined=true;await persistChat();draw()});
       log.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{const m=S.chat[+b.dataset.undo];await undoActions(m.saved.undo);m.saved=null;await persistChat();draw();render();toast('已復原')})};
@@ -1373,21 +1397,21 @@ function openAI(prefill='',preImgs=[]){const t=T();if(!t){toast('先進入一趟
     $('#cX',s).onclick=closeSheet;
     $('#cNew',s).onclick=()=>{S.chat=[];S.chatId=null;S.chatAt=null;draw()};
     $('#cHist',s).onclick=chatHistory;
-    const send=async()=>{const q=$('#cQ',s).value.trim();if(!q&&!atts.length)return;
-      const btn=$('#cGo',s);if(btn.disabled)return;btn.disabled=true;btn.textContent='…';
+    const send=async()=>{if(S.chatAbort){S.chatAbort.abort();return}const q=$('#cQ',s).value.trim();if(!q&&!atts.length)return;
+      const btn=$('#cGo',s);if(S.chatAbort){S.chatAbort.abort();return}const ac=new AbortController();S.chatAbort=ac;btn.textContent='■ 停止';btn.classList.remove('primary');btn.classList.add('danger');let stage='想一下…',part='';
       try{let ctx='';
         if($('#cPos',s).checked||/附近|這裡|我現在|我這|怎麼去|怎麼回|多遠/.test(q)){const c=await getPos();if(c)ctx=`（我目前的位置：緯度 ${c.latitude.toFixed(5)}、經度 ${c.longitude.toFixed(5)}）\n`}
         const content=[...atts,{type:'text',text:ctx+(q||'請看附件')}];
         S.chat.push({role:'user',content,show:q||'（附件）',nimg:atts.length});$('#cQ',s).value='';const sent=atts;atts=[];showAtt();draw();
-        log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;const t0=Date.now();const wt=setInterval(()=>{const w=$('#cWait',s);if(!w){clearInterval(wt);return}const sec=Math.round((Date.now()-t0)/1000);w.textContent=`想一下…（${sec} 秒${sec>25?'，需要上網查或對話較長時會久一點':''}）`},1000);
+        log.insertAdjacentHTML('beforeend','<div class="ca muted small" id="cWait">想一下…</div>');log.scrollTop=log.scrollHeight;const t0=Date.now();const wt=setInterval(()=>{const w=$('#cWait',s);if(!w){clearInterval(wt);return}const sec=Math.round((Date.now()-t0)/1000);w.innerHTML=(part?md(part)+'<br>':'')+`<span class="muted small">${stage}（${sec} 秒）・不想等可以按「停止」</span>`;if(part)log.scrollTop=log.scrollHeight},500);
         const conv=S.chat;if(!S.chatId){S.chatId=uid();S.chatAt=nowISO()}const cid=S.chatId,cat=S.chatAt;
-        let res;try{res=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(t),max:3000,tools:[ACT_TOOL()],raw:true})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
+        let res;try{res=await callClaude(conv.map(m=>({role:m.role,content:m.content})),{model:S.chatModel,system:actSys(tt()),max:3000,tools:[ACT_TOOL()],raw:true,signal:ac.signal,onProgress:p=>{if(p.searching)stage='🔎 正在上網查…';else if(p.working)stage='整理要改的資料…';else if(p.text){part=p.text;stage='回答中…'}}})}catch(e){conv.pop();if(S.chat===conv){atts=sent;showAtt();$('#cQ',s).value=q}throw e}
         const p=parseActs(res.text);let acts=[];res.calls.forEach(c=>{if(c.name==='propose_changes')acts.push(...cleanActs((c.input||{}).actions))});if(!acts.length&&p.acts)acts=p.acts;
         conv.push({role:'assistant',content:p.text||(acts.length?'要做這些變更，確認後按套用：':'（沒有內容）'),acts:acts.length?acts:undefined});
-        if(S.chat===conv&&T()===t){await persistChat();draw()}
-        else if(T()===t){const keep=[S.chat,S.chatId,S.chatAt];S.chat=conv;S.chatId=cid;S.chatAt=cat;await persistChat();[S.chat,S.chatId,S.chatAt]=keep;toast('剛剛那題 AI 回答了，在「AI 對話」紀錄裡',4000)}
-      }catch(e){draw();log.insertAdjacentHTML('beforeend',`<div class="ca small" style="color:#b3261e;border:1px solid #f0c4c0">這一題沒有送成功：${esc(e.message||String(e))}<br><span class="muted">問題還留在下面的輸入框，按「送出」可以再試一次。</span></div>`);log.scrollTop=log.scrollHeight}
-      finally{btn.disabled=false;btn.textContent='送出'}};
+        if(S.chat===conv&&sameTrip()){await persistChat();draw()}
+        else if(sameTrip()){const keep=[S.chat,S.chatId,S.chatAt];S.chat=conv;S.chatId=cid;S.chatAt=cat;await persistChat();[S.chat,S.chatId,S.chatAt]=keep;toast('剛剛那題 AI 回答了，在「AI 對話」紀錄裡',4000)}
+      }catch(e){draw();if(e.stopped){log.insertAdjacentHTML('beforeend','<div class="ca muted small">已停止。問題還在下面的輸入框，可以改一改再送，或換一個模型。</div>');log.scrollTop=log.scrollHeight}else log.insertAdjacentHTML('beforeend',`<div class="ca small" style="color:#b3261e;border:1px solid #f0c4c0">這一題沒有送成功：${esc(e.message||String(e))}<br><span class="muted">問題還留在下面的輸入框，按「送出」可以再試一次。</span></div>`);log.scrollTop=log.scrollHeight}
+      finally{S.chatAbort=null;btn.disabled=false;btn.textContent='送出';btn.classList.add('primary');btn.classList.remove('danger')}};
     $('#cGo',s).onclick=send;
     $('#cQ',s).onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&window.innerWidth>700){e.preventDefault();send()}};
   })}
